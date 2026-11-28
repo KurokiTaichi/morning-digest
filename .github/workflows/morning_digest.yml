@@ -13,7 +13,7 @@ permissions:
 jobs:
   send-digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -30,6 +30,8 @@ jobs:
 
       - name: Build digest and detail pages
         id: build
+        # 概要づくりが長引いても送信の時間を残す（概要なしのメッセージは先に保存される）
+        timeout-minutes: 8
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
@@ -48,7 +50,7 @@ jobs:
           keep_files: true
 
       - name: Send to LINE
-        if: always() && steps.build.outcome == 'success'
+        if: always() && hashFiles('out/message.json') != ''
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}

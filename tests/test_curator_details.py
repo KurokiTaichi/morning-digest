@@ -34,9 +34,7 @@ def test_generate_details_marks_from_body(monkeypatch):
             raise RuntimeError("API error")
         return SimpleNamespace(content=[SimpleNamespace(text=GOOD)])
 
-    c = ArticleCurator.__new__(ArticleCurator)
-    c.model = "test"
-    c.client = SimpleNamespace(messages=SimpleNamespace(create=fake_create))
+    c, _ = make_curator(fake_create)
 
     arts = [Article(title=t, url=f"https://{t}", source="s") for t in ["a", "b", "c"]]
     result = c.generate_details(arts)
@@ -46,3 +44,33 @@ def test_generate_details_marks_from_body(monkeypatch):
     assert result[1].detail_from_body is False
     assert result[1].detail_explanation == "説明"
     assert result[2].detail_explanation is None
+
+
+def make_curator(create):
+    calls = {}
+
+    def with_options(**kw):
+        calls["options"] = kw
+        return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    c = ArticleCurator.__new__(ArticleCurator)
+    c.model = "test"
+    c.client = SimpleNamespace(with_options=with_options)
+    return c, calls
+
+
+def test_generate_details_uses_short_api_timeout(monkeypatch):
+    monkeypatch.setattr(curator_mod, "fetch_body", lambda url: "本文")
+    c, calls = make_curator(lambda **kw: SimpleNamespace(content=[SimpleNamespace(text=GOOD)]))
+    c.generate_details([Article(title="a", url="https://a", source="s")])
+    assert calls["options"] == {"timeout": 60, "max_retries": 1}
+
+
+def test_generate_details_stops_after_budget(monkeypatch):
+    fetched = []
+    monkeypatch.setattr(curator_mod, "fetch_body", lambda url: fetched.append(url) or "本文")
+    c, _ = make_curator(lambda **kw: SimpleNamespace(content=[SimpleNamespace(text=GOOD)]))
+    arts = [Article(title=t, url=f"https://{t}", source="s") for t in ["a", "b"]]
+    result = c.generate_details(arts, budget_seconds=0)
+    assert fetched == []
+    assert all(a.detail_explanation is None for a in result)

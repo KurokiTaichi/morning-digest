@@ -116,15 +116,14 @@ def run_morning_digest(send: bool = True):
         logger.info("Step 6: Selecting articles and building detail pages...")
         formatter = MessageFormatter()
         selected = formatter.select_articles(curated_articles)
+        # 概要づくりで時間切れになっても送れるよう、先に概要なしのメッセージを保存しておく
+        save_message(formatter.format_line_message(selected))
         page_urls = build_detail_pages(curator, selected)
 
-        # ステップ7: メッセージをフォーマットして保存
+        # ステップ7: 概要ページのリンク付きでメッセージを保存し直す
         logger.info("Step 7: Formatting message...")
-        message = formatter.format_line_message(selected, page_urls)
-        os.makedirs(os.path.dirname(MESSAGE_PATH), exist_ok=True)
-        with open(MESSAGE_PATH, "w", encoding="utf-8") as f:
-            json.dump(message, f, ensure_ascii=False)
-        logger.info(f"Message saved: {MESSAGE_PATH}")
+        if page_urls:
+            save_message(formatter.format_line_message(selected, page_urls))
 
         if not send:
             return True
@@ -153,6 +152,14 @@ def run_morning_digest(send: bool = True):
         except Exception as notify_error:
             logger.error(f"Failed to send error notification: {notify_error}")
         return False
+
+
+def save_message(message: dict) -> None:
+    """LINE メッセージを send 用に保存する"""
+    os.makedirs(os.path.dirname(MESSAGE_PATH), exist_ok=True)
+    with open(MESSAGE_PATH, "w", encoding="utf-8") as f:
+        json.dump(message, f, ensure_ascii=False)
+    logger.info(f"Message saved: {MESSAGE_PATH}")
 
 
 def send_saved_message() -> bool:

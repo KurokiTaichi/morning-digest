@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from typing import Optional
 from anthropic import Anthropic
 from .collectors.base import Article
@@ -357,14 +358,21 @@ class ArticleCurator:
                 article.curator_reason = ""
             return articles
 
-    def generate_details(self, articles: list[Article]) -> list[Article]:
-        """記事ごとに本文を取得し、概要ページ用の要点と解説を生成する（失敗しても例外は出さない）"""
+    def generate_details(self, articles: list[Article], budget_seconds: float = 180) -> list[Article]:
+        """記事ごとに本文を取得し、概要ページ用の要点と解説を生成する（失敗しても例外は出さない）
+        budget_seconds を過ぎたら残りの記事は概要なしにする（朝刊の送信を遅らせないため）"""
+        deadline = time.monotonic() + budget_seconds
+        # 1 回あたりの待ち時間を短くする（既定は 600 秒・再試行 2 回）
+        client = self.client.with_options(timeout=60, max_retries=1)
         for article in articles:
+            if time.monotonic() >= deadline:
+                logger.warning(f"概要生成の制限時間を超えたため残りをスキップ: {article.url}")
+                continue
             try:
                 body = fetch_body(article.url)
                 article.detail_from_body = body is not None
                 material = body or f"{article.title}\n{article.summary or ''}"
-                response = self.client.messages.create(
+                response = client.messages.create(
                     model=self.model,
                     max_tokens=1500,
                     messages=[{
