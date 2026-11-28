@@ -40,7 +40,7 @@ jobs:
 
       # 概要ページを GitHub Pages（gh-pages ブランチ）に公開。失敗しても LINE は送る
       - name: Publish detail pages
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         continue-on-error: true
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
