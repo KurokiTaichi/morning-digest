@@ -121,3 +121,18 @@
 - [ ] **Step 3:** `gh api -X POST repos/KurokiTaichi/morning-digest/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'` で Pages を有効にし、`curl -sI` でページの URL が 200 を返すことを確認
 - [ ] **Step 4:** LINE で 2 つのボタンが表示され、「概要を読む」でページが開くことをユーザーに確認してもらう
 - [ ] **Step 5:** PR を作成する（テストは実行済み、PR 作成後に URL を表示）
+
+---
+
+### Task 6: 公開先を Cloudflare Pages に変更（spec の追記を参照）
+
+**Files:** `src/config.py`、`src/page_builder.py`、`tests/test_page_builder.py`、`.github/workflows/morning_digest.yml`、`README.md`
+
+**Interfaces:**
+- Produces: `page_url(date_str: str, n: int) -> str`（`src/config.py`）。`https://{date_str}.{PAGES_PROJECT}.pages.dev/{n}.html` を返す。`PAGES_PROJECT = "morning-digest-vzptnx"`
+- `build_pages` は `page_url` を使う（出力先は `site/{date}/{n}.html` のまま）
+
+- [ ] **Step 1:** `test_build_pages_writes_files_and_skips_missing` の期待値を `{0: "https://2026-11-29.morning-digest-vzptnx.pages.dev/1.html"}` に変えて FAIL を確認
+- [ ] **Step 2:** `page_url` を実装し、`PAGES_BASE_URL` を削除して PASS を確認
+- [ ] **Step 3:** ワークフローを修正する。`permissions: contents: read`、`actions/checkout` に `persist-credentials: false` を付け、peaceiris を削除する。代わりに `npx wrangler@<固定版> pages project create … || true` と `pages deploy site/<日付> --branch=<日付>` を実行する（`continue-on-error: true`）
+- [ ] **Step 4:** README を修正してコミット

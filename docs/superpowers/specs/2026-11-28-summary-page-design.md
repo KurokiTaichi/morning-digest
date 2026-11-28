@@ -30,3 +30,11 @@ LINE のカードには 100 字の要約しか載らない。原文（多くは�
 
 ## 実装する人の裁量
 - 本文抽出の細かいやり方、ページのデザイン、プロンプトの文面
+
+## 変更（2026-11-28 追記）: 公開先を Cloudflare Pages ＋ Access に変更
+- 理由: GitHub Pages ではページも `gh-pages` ブランチも誰でも見られる。自分の関心傾向や、他人の記事の詳しい要約が公開されるのを避けたい
+- 公開先: Cloudflare Pages（Direct Upload）。プロジェクト名は推測されにくい `morning-digest-vzptnx`
+- 日付ごとにブランチを分けて公開する（`--branch=YYYY-MM-DD`）。URL は `https://YYYY-MM-DD.morning-digest-vzptnx.pages.dev/{n}.html`。過去の日付の分もそれぞれ残る
+- 閲覧制限: Pages の「プレビューデプロイに Access ポリシーを適用」を有効にし、ユーザーのメールアドレスだけを許可する
+- GitHub 側: `gh-pages` ブランチと `contents: write` は不要になる。Secrets に `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を追加する
+- 費用: Pages と Access はどちらも無料枠で使う（Access は 50 人未満なら無料）
