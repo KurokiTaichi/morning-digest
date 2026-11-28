@@ -1,10 +1,47 @@
 import json
 import logging
+from typing import Optional
 from anthropic import Anthropic
 from .collectors.base import Article
+from .fetcher import fetch_body
 from .config import ANTHROPIC_API_KEY, GENRES
 
 logger = logging.getLogger(__name__)
+
+DETAIL_PROMPT = """以下の記事について、日本語で詳しい概要を作ってください。
+
+【タイトル】
+{title}
+
+【材料】
+{material}
+
+【出力】次の形式の JSON のみを返してください。説明やマークダウンは不要です。
+{{"points": ["要点1", "要点2", "要点3"], "explanation": "解説"}}
+- points: 記事の要点を3〜5個。1個あたり60字以内
+- explanation: 背景や意味合いを含めた解説を300〜500字
+- 材料に書かれていないことは推測で書かない"""
+
+
+def parse_detail_response(text: str) -> Optional[tuple[list[str], str]]:
+    """Haiku の返答から (要点, 解説) を取り出す。読めなければ None"""
+    text = text.strip()
+    # ```json ... ``` の囲みを外す
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3]
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    points = [str(p).strip() for p in data.get("points") or [] if str(p).strip()]
+    explanation = str(data.get("explanation") or "").strip()
+    if not points or not explanation:
+        return None
+    return points, explanation
 
 
 class ArticleCurator:
@@ -319,3 +356,29 @@ class ArticleCurator:
             for article in articles:
                 article.curator_reason = ""
             return articles
+
+    def generate_details(self, articles: list[Article]) -> list[Article]:
+        """記事ごとに本文を取得し、概要ページ用の要点と解説を生成する（失敗しても例外は出さない）"""
+        for article in articles:
+            try:
+                body = fetch_body(article.url)
+                article.detail_from_body = body is not None
+                material = body or f"{article.title}\n{article.summary or ''}"
+                response = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=1500,
+                    messages=[{
+                        "role": "user",
+                        "content": DETAIL_PROMPT.format(title=article.title, material=material),
+                    }],
+                )
+                parsed = parse_detail_response(response.content[0].text)
+                if parsed is None:
+                    logger.warning(f"概要の JSON を読めませんでした: {article.url}")
+                    continue
+                article.detail_points, article.detail_explanation = parsed
+            except Exception as e:
+                logger.error(f"概要の生成に失敗: {article.url} ({e})")
+        done = sum(1 for a in articles if a.detail_explanation)
+        logger.info(f"概要を生成: {done}/{len(articles)} 件")
+        return articles
