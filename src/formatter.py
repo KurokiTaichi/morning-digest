@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import datetime
+from typing import Optional
 from .collectors.base import Article
 from .config import GENRES, TARGET_ARTICLE_COUNT
 
@@ -10,20 +11,20 @@ logger = logging.getLogger(__name__)
 class MessageFormatter:
     """キュレーション済み記事を LINE フレックスメッセージに整形"""
 
-    def format_line_message(self, articles: list[Article]) -> dict:
-        """LINE フレックスメッセージ（カード内に評価理由を含める）"""
+    def select_articles(self, articles: list[Article]) -> list[Article]:
+        """スコア順に並べ、ジャンルが偏らないように配信する記事を選ぶ"""
+        scored_articles = [a for a in articles if a.curator_score is not None]
+        scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
+        return self._select_balanced_articles(scored_articles, TARGET_ARTICLE_COUNT)
+
+    def format_line_message(self, articles: list[Article], page_urls: Optional[dict[int, str]] = None) -> dict:
+        """選定済みの記事を LINE フレックスメッセージにする（page_urls は {記事のインデックス: 概要ページ URL}）"""
         if not articles:
             return {
                 "type": "text",
                 "text": "本日配信する記事がありません。"
             }
-
-        scored_articles = [a for a in articles if a.curator_score is not None]
-        scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
-
-        selected = self._select_balanced_articles(scored_articles, TARGET_ARTICLE_COUNT)
-
-        return self._build_flex_message(selected)
+        return self._build_flex_message(articles, page_urls or {})
 
     def _get_country_flag(self, source: str) -> str:
         """source から国フラグを取得"""
@@ -88,7 +89,23 @@ class MessageFormatter:
 
         return selected[:target_count]
 
-    def _build_flex_message(self, articles: list[Article]) -> dict:
+    @staticmethod
+    def _build_buttons(article_url: str, page_url: Optional[str]) -> list[dict]:
+        """「記事を読む」と、概要ページがあれば「概要を読む」のボタンを作る"""
+        links = [("記事を読む", article_url)]
+        if page_url:
+            links.append(("概要を読む", page_url))
+        return [
+            {
+                "type": "button",
+                "action": {"type": "uri", "label": label, "uri": uri},
+                "style": "link",
+                "height": "sm"
+            }
+            for label, uri in links
+        ]
+
+    def _build_flex_message(self, articles: list[Article], page_urls: dict[int, str]) -> dict:
         """LINE フレックスメッセージを構築"""
         timestamp = datetime.now().strftime("%m月%d日")
 
@@ -97,7 +114,7 @@ class MessageFormatter:
         logger.info(f"Building flex message with {len(articles)} articles, {with_reason} with reasons")
 
         bubbles = []
-        for article in articles:
+        for index, article in enumerate(articles):
             genre_config = GENRES.get(article.genre, {})
             emoji = genre_config.get("emoji", "📄")
             genre_label = genre_config.get("label", "その他")
@@ -181,20 +198,9 @@ class MessageFormatter:
                 },
                 "footer": {
                     "type": "box",
-                    "layout": "vertical",
+                    "layout": "horizontal",
                     "spacing": "sm",
-                    "contents": [
-                        {
-                            "type": "button",
-                            "action": {
-                                "type": "uri",
-                                "label": "記事を読む",
-                                "uri": article.url
-                            },
-                            "style": "link",
-                            "height": "sm"
-                        }
-                    ]
+                    "contents": self._build_buttons(article.url, page_urls.get(index))
                 }
             }
             bubbles.append(bubble)
