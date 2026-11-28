@@ -55,3 +55,6 @@ def validate_env():
     missing = [k for k in required if not os.getenv(k)]
     if missing:
         raise EnvironmentError(f"必須環境変数が未設定です: {', '.join(missing)}")
+
+# 概要ページ（GitHub Pages）の公開 URL
+PAGES_BASE_URL = "https://kurokitaichi.github.io/morning-digest"
