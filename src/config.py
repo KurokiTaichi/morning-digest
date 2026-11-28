@@ -56,5 +56,10 @@ def validate_env():
     if missing:
         raise EnvironmentError(f"必須環境変数が未設定です: {', '.join(missing)}")
 
-# 概要ページ（GitHub Pages）の公開 URL
-PAGES_BASE_URL = "https://kurokitaichi.github.io/morning-digest"
+# 概要ページ（Cloudflare Pages）のプロジェクト名。日付ごとのブランチで公開し、Access で閲覧を制限する
+PAGES_PROJECT = "morning-digest-vzptnx"
+
+
+def page_url(date_str: str, n: int) -> str:
+    """概要ページの公開 URL（日付ブランチのエイリアス）"""
+    return f"https://{date_str}.{PAGES_PROJECT}.pages.dev/{n}.html"

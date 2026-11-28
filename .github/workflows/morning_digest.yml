@@ -6,9 +6,9 @@ on:
     - cron: '0 22 * * *'
   workflow_dispatch:  # 手動実行ボタン（テスト用）
 
-# gh-pages ブランチへ概要ページを push するため
+# リポジトリへの書き込みは不要（概要ページは Cloudflare Pages に公開する）
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   send-digest:
@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -40,14 +42,23 @@ jobs:
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
         run: python -m src.main build
 
-      # 概要ページを GitHub Pages（gh-pages ブランチ）に公開。失敗しても LINE は送る
+      # 概要ページを Cloudflare Pages に日付ブランチで公開（閲覧は Cloudflare Access で制限）。失敗しても LINE は送る
       - name: Publish detail pages
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         continue-on-error: true
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./site
-          keep_files: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: morning-digest-vzptnx
+          WRANGLER: wrangler@4.169.0
+        run: |
+          if [ ! -d site ] || [ -z "$(ls site)" ]; then
+            echo "::warning::概要ページがないため公開をスキップします"
+            exit 0
+          fi
+          DATE=$(ls site | sort | tail -n 1)
+          # 初回だけプロジェクトを作る（既にあれば失敗するので無視）
+          npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch=main || true
+          npx --yes "$WRANGLER" pages deploy "site/$DATE" --project-name="$PROJECT" --branch="$DATE" --commit-dirty=true
 
       - name: Send to LINE
         if: always() && hashFiles('out/message.json') != ''

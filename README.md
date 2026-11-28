@@ -218,7 +218,9 @@ MIT
 各カードには「記事を読む」（原文）と「概要を読む」の 2 つのボタンがあります。
 
 - 概要ページは、配信する記事の本文を取得し、Claude Haiku が作った要点（3〜5 個）と解説（300〜500 字）を載せた静的 HTML です
-- GitHub Actions で `site/` に生成し、`gh-pages` ブランチ経由で GitHub Pages に公開します（`https://kurokitaichi.github.io/morning-digest/YYYY-MM-DD/n.html`）
+- GitHub Actions で `site/` に生成し、Cloudflare Pages に日付ごとのブランチで公開します（`https://YYYY-MM-DD.morning-digest-vzptnx.pages.dev/n.html`）
+- 閲覧は Cloudflare Access で本人のメールアドレスだけに制限しています（プレビューデプロイに Access ポリシーを適用）
+- 必要な GitHub Secrets: `CLOUDFLARE_API_TOKEN`（Cloudflare Pages: 編集）、`CLOUDFLARE_ACCOUNT_ID`
 - 実行は `python -m src.main build`（ページとメッセージを作る）→ Pages に公開 → `python -m src.main send`（LINE 送信）の順です。引数なしなら build と send を続けて実行します
 - 本文を取得できなかった記事は、タイトルとリード文から概要を作り、ページ上にその旨を表示します。概要を作れなかった記事は「記事を読む」ボタンだけになります
 - テスト: `pip install -r requirements-dev.txt && python -m pytest tests`

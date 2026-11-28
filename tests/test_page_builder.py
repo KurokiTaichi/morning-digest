@@ -2,7 +2,6 @@
 from datetime import datetime, timezone
 
 from src.collectors.base import Article
-from src.config import PAGES_BASE_URL
 from src.page_builder import build_pages, jst_date_str, render_page
 
 NOTICE = "本文を取得できなかったため、タイトルとリード文から作った概要です"
@@ -44,4 +43,4 @@ def test_build_pages_writes_files_and_skips_missing(tmp_path):
     urls = build_pages(arts, "2026-11-29", out_dir=str(tmp_path))
     assert (tmp_path / "2026-11-29" / "1.html").exists()
     assert not (tmp_path / "2026-11-29" / "2.html").exists()
-    assert urls == {0: f"{PAGES_BASE_URL}/2026-11-29/1.html"}
+    assert urls == {0: "https://2026-11-29.morning-digest-vzptnx.pages.dev/1.html"}

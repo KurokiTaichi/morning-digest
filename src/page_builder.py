@@ -6,7 +6,7 @@ from html import escape
 from typing import Optional
 
 from .collectors.base import Article
-from .config import GENRES, PAGES_BASE_URL
+from .config import GENRES, page_url
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +82,8 @@ def build_pages(articles: list[Article], date_str: str, out_dir: str = "site") -
     for i, article in enumerate(articles):
         if not article.detail_explanation:
             continue
-        name = f"{i + 1}.html"
-        with open(os.path.join(day_dir, name), "w", encoding="utf-8") as f:
+        with open(os.path.join(day_dir, f"{i + 1}.html"), "w", encoding="utf-8") as f:
             f.write(render_page(article))
-        urls[i] = f"{PAGES_BASE_URL}/{date_str}/{name}"
+        urls[i] = page_url(date_str, i + 1)
     logger.info(f"概要ページを {len(urls)} 件生成: {day_dir}")
     return urls
