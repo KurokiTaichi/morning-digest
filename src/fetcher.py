@@ -8,6 +8,10 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +28,54 @@ MAX_REDIRECTS = 5
 REMOVE_TAGS = ["script", "style", "nav", "header", "footer", "aside", "noscript"]
 
 
+def _is_public_ip(ip_str: str) -> bool:
+    return ipaddress.ip_address(ip_str.split("%")[0]).is_global
+
+
+class _PeerCheckMixin:
+    """接続した直後に相手の IP を確認し、内部 IP なら切断する（DNS rebinding 対策）"""
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        peer_ip = sock.getpeername()[0]
+        if not _is_public_ip(peer_ip):
+            sock.close()
+            raise NewConnectionError(self, f"内部 IP への接続を拒否しました: {peer_ip}")
+        return sock
+
+
+class _SafeHTTPConnection(_PeerCheckMixin, HTTPConnection):
+    pass
+
+
+class _SafeHTTPSConnection(_PeerCheckMixin, HTTPSConnection):
+    pass
+
+
+class _SafeHTTPConnectionPool(HTTPConnectionPool):
+    ConnectionCls = _SafeHTTPConnection
+
+
+class _SafeHTTPSConnectionPool(HTTPSConnectionPool):
+    ConnectionCls = _SafeHTTPSConnection
+
+
+class _SafeAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": _SafeHTTPConnectionPool,
+            "https": _SafeHTTPSConnectionPool,
+        }
+
+
+# 記事取得専用のセッション（プロキシ経由だと相手 IP を確かめられないため環境変数のプロキシは使わない）
+_session = requests.Session()
+_session.trust_env = False
+_session.mount("http://", _SafeAdapter())
+_session.mount("https://", _SafeAdapter())
+
+
 def _is_safe_url(url: str) -> bool:
     """http(s) かつ、ホストが公開 IP にだけ解決される URL なら True（内部ネットワークへのアクセスを防ぐ）"""
     parsed = urlparse(url)
@@ -33,11 +85,7 @@ def _is_safe_url(url: str) -> bool:
         infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443)
     except (socket.gaierror, UnicodeError):
         return False
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not ip.is_global:
-            return False
-    return True
+    return all(_is_public_ip(info[4][0]) for info in infos)
 
 
 def _read_capped(response, deadline: float) -> Optional[bytes]:
@@ -57,7 +105,7 @@ def _get_html(url: str, timeout: int) -> Optional[tuple[bytes, Optional[str]]]:
         if not _is_safe_url(url):
             logger.warning(f"安全でない URL のため取得しません: {url}")
             return None
-        response = requests.get(
+        response = _session.get(
             url, timeout=timeout, headers={"User-Agent": USER_AGENT},
             stream=True, allow_redirects=False,
         )
