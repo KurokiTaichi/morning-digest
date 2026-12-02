@@ -55,3 +55,14 @@ def test_scoring_max_tokens_scales():
     c.score(arts(5))
     assert seen[0] >= 2400
     assert seen[1] == 1000
+
+
+def test_summary_prompt_excludes_detail_note():
+    """カードの短い要約には『保育事業者にとっての意味』を入れない（解説ページだけに付ける）"""
+    prompts = []
+    c = curator_with(lambda **kw: prompts.append(kw["messages"][0]["content"]) or reply("ID1: 要約"))
+    c.enrich(arts(1))
+    hoiku = get_profile("hoiku")
+    assert hoiku.detail_note
+    assert all(hoiku.detail_note not in p for p in prompts)
+    assert any(hoiku.reader_note in p for p in prompts)

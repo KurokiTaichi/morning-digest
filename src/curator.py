@@ -366,7 +366,8 @@ class ArticleCurator:
                     messages=[{
                         "role": "user",
                         "content": DETAIL_PROMPT.format(
-                            title=article.title, material=material, reader_note=self.profile.reader_note),
+                            title=article.title, material=material,
+                            reader_note=f"{self.profile.reader_note}{self.profile.detail_note}"),
                     }],
                 )
                 parsed = parse_detail_response(response.content[0].text)

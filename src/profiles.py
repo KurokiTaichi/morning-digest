@@ -30,17 +30,18 @@ class Profile:
     sources: list[Source]
     categories: dict[str, Category]
     selection_guide: str
-    reader_note: str
+    reader_note: str  # 誰向けに書くか（要約・評価理由・解説すべてに使う）
+    detail_note: str = ""  # 解説ページだけに付ける追加の指示
     target_count: int = 8
     min_score: int = 0
     window_hours: int = 24
     max_candidates: int = 60
 
 
-def google_news(name: str, query: str) -> Source:
+def google_news(name: str, query: str, max_items: int = 10) -> Source:
     """Google ニュース検索の RSS（リンクが Google 経由なので本文は取りにいかない）"""
     url = f"https://news.google.com/rss/search?q={quote(query + ' when:1d')}&hl=ja&gl=JP&ceid=JP:ja"
-    return Source(name=f"{name} (jp)", url=url, fetch_body=False, max_items=10)
+    return Source(name=f"{name} (jp)", url=url, fetch_body=False, max_items=max_items)
 
 
 DIGEST = Profile(
@@ -81,10 +82,8 @@ HOIKU = Profile(
         google_news("Google ニュース: 保育士・制度", "保育士 OR 保育 処遇改善 OR 公定価格 OR 配置基準"),
         google_news("Google ニュース: こども家庭庁", "こども家庭庁 保育 OR こども誰でも通園制度"),
         google_news("Google ニュース: 少子化", "出生数 OR 少子化 保育"),
-        Source(
-            "PR TIMES (jp)", "https://prtimes.jp/index.rdf",
-            keywords=["保育", "保育園", "保育所", "こども園", "幼稚園", "学童", "待機児童", "ベビーシッター", "子育て支援", "託児"],
-        ),
+        # PR TIMES の RSS は直近数時間分しか載らないため、Google ニュースで PR TIMES に絞って 1 日分を拾う
+        google_news("PR TIMES", "site:prtimes.jp 保育 OR 保育園 OR こども園 OR 保育士 OR 学童", max_items=15),
         Source(
             "厚生労働省 (jp)", "https://www.mhlw.go.jp/stf/news.rdf",
             keywords=["保育", "子ども", "こども", "児童", "少子", "出生"],
@@ -105,7 +104,8 @@ HOIKU = Profile(
         "除外（スコア0〜2）: 入園申込・入所案内・募集要項・説明会・見学会など毎年決まって出るお知らせ、"
         "個別の園の行事やイベント、保育と関係のない記事。"
     ),
-    reader_note="保育事業に関わる人向けに書く。解説の最後に『保育事業者にとっての意味』を1〜2文で添える。",
+    reader_note="保育事業に関わる人向けに書く。",
+    detail_note="解説の最後に『保育事業者にとっての意味』を1〜2文で添える。",
     min_score=5,
 )
 

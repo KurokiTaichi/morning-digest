@@ -11,7 +11,10 @@ def test_hoiku_settings():
     hoiku = get_profile("hoiku")
     assert hoiku.min_score == 5
     assert set(hoiku.categories) == {"local_policy", "national_policy", "population", "industry", "other"}
-    assert sum(1 for s in hoiku.sources if not s.fetch_body) == 4
+    assert sum(1 for s in hoiku.sources if not s.fetch_body) == 5
+    # PR TIMES は直近数時間分しか RSS に載らないため、Google ニュース経由で拾う
+    assert all("prtimes.jp/index.rdf" not in s.url for s in hoiku.sources)
+    assert any("prtimes.jp" in s.url and s.max_items == 15 for s in hoiku.sources)
 
 
 def test_digest_has_no_hackernews():

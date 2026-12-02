@@ -96,3 +96,4 @@ def test_detail_prompt_includes_reader_note(monkeypatch):
     c.profile = get_profile("hoiku")
     c.generate_details([Article(title="a", url="https://a", source="s")])
     assert get_profile("hoiku").reader_note in prompts[0]
+    assert get_profile("hoiku").detail_note in prompts[0]
