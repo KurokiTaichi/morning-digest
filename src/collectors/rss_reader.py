@@ -1,60 +1,78 @@
-import feedparser
-from datetime import datetime
-from .base import BaseCollector, Article
-from ..config import RSS_FEEDS
 import logging
+import re
+from datetime import datetime
+from typing import Optional
+
+import feedparser
+from bs4 import BeautifulSoup
+
+from .base import BaseCollector, Article
+from ..profiles import Source
 
 logger = logging.getLogger(__name__)
 
+SUMMARY_MAX_CHARS = 300
+
+
+def _clean_summary(raw: str) -> Optional[str]:
+    """リード文の HTML タグを除き、空白をつぶして最大 300 字にする"""
+    if not raw:
+        return None
+    text = BeautifulSoup(raw, "html.parser").get_text(" ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:SUMMARY_MAX_CHARS] or None
+
+
+def _published_at(entry) -> Optional[datetime]:
+    """公開日時（なければ更新日時）を UTC の naive datetime で返す"""
+    parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+    return datetime(*parsed[:6]) if parsed else None
+
 
 class RSSReader(BaseCollector):
-    """複数の RSS フィードを読む"""
+    """プロファイルの集め先（RSS）から記事を読む"""
 
-    def __init__(self, feeds: dict[str, str] = None):
+    def __init__(self, sources: list[Source]):
         super().__init__("rss")
-        self.feeds = feeds or RSS_FEEDS
+        self.sources = sources
 
     def collect(self) -> list[Article]:
-        """全ての RSS フィードから記事を取得"""
         articles = []
-
-        for feed_name, feed_url in self.feeds.items():
+        for source in self.sources:
             try:
-                feed = feedparser.parse(feed_url)
-
-                if feed.bozo:
-                    logger.warning(f"RSS parsing error in {feed_name}: {feed.bozo_exception}")
-
-                for entry in feed.entries[:20]:  # 各フィードから最大20件
-                    try:
-                        title = entry.get("title", "")
-                        url = entry.get("link", "")
-
-                        if not title or not url:
-                            continue
-
-                        # 公開日時を取得
-                        published_at = None
-                        if hasattr(entry, "published_parsed") and entry.published_parsed:
-                            published_at = datetime(*entry.published_parsed[:6])
-
-                        article = Article(
-                            title=title,
-                            url=url,
-                            source=feed_name,
-                            published_at=published_at,
-                        )
-                        articles.append(article)
-
-                    except (KeyError, ValueError, AttributeError) as e:
-                        logger.warning(f"Error parsing RSS entry in {feed_name}: {e}")
-                        continue
-
-                logger.info(f"Collected {len(feed.entries)} articles from {feed_name}")
-
+                articles.extend(self._collect_source(source))
             except Exception as e:
-                logger.error(f"Error fetching RSS feed {feed_name}: {e}")
-                continue
-
+                logger.error(f"Error fetching RSS feed {source.name}: {e}")
         logger.info(f"Total RSS articles collected: {len(articles)}")
         return articles
+
+    def _collect_source(self, source: Source) -> list[Article]:
+        feed = feedparser.parse(source.url)
+        if feed.bozo:
+            logger.warning(f"RSS parsing error in {source.name}: {feed.bozo_exception}")
+
+        result = []
+        for entry in feed.entries:
+            title = entry.get("title", "")
+            url = entry.get("link", "")
+            if not title or not url:
+                continue
+            summary = _clean_summary(entry.get("summary") or entry.get("description") or "")
+            # キーワード指定があれば、タイトルかリード文に含む記事だけ残す
+            if source.keywords:
+                haystack = f"{title} {summary or ''}"
+                if not any(k in haystack for k in source.keywords):
+                    continue
+            result.append(Article(
+                title=title,
+                url=url,
+                source=source.name,
+                published_at=_published_at(entry),
+                summary=summary,
+                fetch_body=source.fetch_body,
+            ))
+            if len(result) >= source.max_items:
+                break
+
+        logger.info(f"Collected {len(result)} articles from {source.name}")
+        return result

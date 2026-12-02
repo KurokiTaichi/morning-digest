@@ -19,6 +19,7 @@ class Article:
     detail_points: list[str] = field(default_factory=list)  # 概要ページ用の要点
     detail_explanation: Optional[str] = None  # 概要ページ用の解説
     detail_from_body: bool = False  # 本文をもとに概要を作れたか
+    fetch_body: bool = True  # 原文の本文を取りにいくか（Google ニュースは False）
 
 
 class BaseCollector(ABC):
