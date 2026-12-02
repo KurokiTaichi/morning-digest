@@ -60,6 +60,6 @@ def validate_env():
 PAGES_PROJECT = "morning-digest-vzptnx"
 
 
-def page_url(date_str: str, n: int) -> str:
-    """概要ページの公開 URL（日付ブランチのエイリアス）"""
-    return f"https://{date_str}.{PAGES_PROJECT}.pages.dev/{n}.html"
+def page_url(date_str: str, profile_key: str, n: int) -> str:
+    """概要ページの公開 URL（日付ブランチのエイリアス配下にプロファイルごとのフォルダ）"""
+    return f"https://{date_str}.{PAGES_PROJECT}.pages.dev/{profile_key}/{n}.html"

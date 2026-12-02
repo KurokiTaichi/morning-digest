@@ -74,9 +74,9 @@ def render_page(article: Article) -> str:
     )
 
 
-def build_pages(articles: list[Article], date_str: str, out_dir: str = "site") -> dict[int, str]:
+def build_pages(articles: list[Article], date_str: str, out_dir: str = "site", profile_key: str = "digest") -> dict[int, str]:
     """概要がある記事のページを書き出し、{記事のインデックス: 公開 URL} を返す"""
-    day_dir = os.path.join(out_dir, date_str)
+    day_dir = os.path.join(out_dir, date_str, profile_key)
     os.makedirs(day_dir, exist_ok=True)
     urls: dict[int, str] = {}
     for i, article in enumerate(articles):
@@ -84,6 +84,6 @@ def build_pages(articles: list[Article], date_str: str, out_dir: str = "site") -
             continue
         with open(os.path.join(day_dir, f"{i + 1}.html"), "w", encoding="utf-8") as f:
             f.write(render_page(article))
-        urls[i] = page_url(date_str, i + 1)
+        urls[i] = page_url(date_str, profile_key, i + 1)
     logger.info(f"概要ページを {len(urls)} 件生成: {day_dir}")
     return urls

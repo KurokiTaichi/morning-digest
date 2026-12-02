@@ -41,6 +41,6 @@ def test_render_fallback_notice():
 def test_build_pages_writes_files_and_skips_missing(tmp_path):
     arts = [make_article(), make_article(detail_explanation=None, detail_points=[])]
     urls = build_pages(arts, "2026-11-29", out_dir=str(tmp_path))
-    assert (tmp_path / "2026-11-29" / "1.html").exists()
-    assert not (tmp_path / "2026-11-29" / "2.html").exists()
-    assert urls == {0: "https://2026-11-29.morning-digest-vzptnx.pages.dev/1.html"}
+    assert (tmp_path / "2026-11-29" / "digest" / "1.html").exists()
+    assert not (tmp_path / "2026-11-29" / "digest" / "2.html").exists()
+    assert urls == {0: "https://2026-11-29.morning-digest-vzptnx.pages.dev/digest/1.html"}
