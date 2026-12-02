@@ -127,7 +127,7 @@ def _get_html(url: str, timeout: int) -> Optional[tuple[bytes, Optional[str]]]:
     return None
 
 
-def fetch_body(url: str, timeout: int = 10, max_chars: int = 8000) -> Optional[str]:
+def fetch_body(url: str, timeout: int = 10, max_chars: int = 5000) -> Optional[str]:
     """URL の本文テキストを返す。取得できない・HTML でない・短すぎる場合は None"""
     try:
         fetched = _get_html(url, timeout)

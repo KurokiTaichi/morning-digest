@@ -1,0 +1,57 @@
+"""採点（スコア・ジャンル付け）のテスト"""
+from types import SimpleNamespace
+
+import pytest
+
+from src import curator as curator_mod
+from src.collectors.base import Article
+from src.curator import ArticleCurator, ScoringError, build_scoring_prompt
+from src.profiles import get_profile
+
+
+def arts(n, summary=None):
+    return [Article(title=f"t{i}", url=f"https://e/{i}", source="s", summary=summary) for i in range(n)]
+
+
+def curator_with(create, profile_key="hoiku"):
+    c = ArticleCurator.__new__(ArticleCurator)
+    c.model = "test"
+    c.profile = get_profile(profile_key)
+    c.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    return c
+
+
+def reply(text):
+    return SimpleNamespace(content=[SimpleNamespace(text=text)])
+
+
+def test_scoring_prompt_uses_profile_categories():
+    hoiku = get_profile("hoiku")
+    prompt = build_scoring_prompt(hoiku, arts(1, summary="リ" * 200))
+    assert "local_policy" in prompt
+    assert hoiku.selection_guide[:30] in prompt
+    assert "ai_tech" not in prompt
+    assert "リ" * 150 in prompt and "リ" * 151 not in prompt
+
+
+def test_missing_ids_stay_unscored():
+    c = curator_with(lambda **kw: reply('[{"id": 1, "score": 7, "genre": "industry"}]'))
+    result = c.score(arts(2))
+    assert result[0].curator_score == 7
+    assert result[1].curator_score is None
+
+
+def test_scoring_api_failure_raises():
+    def boom(**kw):
+        raise RuntimeError("api down")
+    with pytest.raises(ScoringError):
+        curator_with(boom).score(arts(2))
+
+
+def test_scoring_max_tokens_scales():
+    seen = []
+    c = curator_with(lambda **kw: seen.append(kw["max_tokens"]) or reply("[]"))
+    c.score(arts(60))
+    c.score(arts(5))
+    assert seen[0] >= 2400
+    assert seen[1] == 1000

@@ -5,7 +5,8 @@ from typing import Optional
 from anthropic import Anthropic
 from .collectors.base import Article
 from .fetcher import fetch_body
-from .config import ANTHROPIC_API_KEY, GENRES
+from .config import ANTHROPIC_API_KEY
+from .profiles import Profile
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,9 @@ DETAIL_PROMPT = """以下の記事について、日本語で詳しい概要を�
 
 【材料】
 {material}
+
+【読み手】
+{reader_note}
 
 【出力】次の形式の JSON のみを返してください。説明やマークダウンは不要です。
 {{"points": ["要点1", "要点2", "要点3"], "explanation": "解説"}}
@@ -45,118 +49,100 @@ def parse_detail_response(text: str) -> Optional[tuple[list[str], str]]:
     return points, explanation
 
 
-class ArticleCurator:
-    """Claude Haiku でニュース記事をキュレーション"""
+class ScoringError(Exception):
+    """採点の呼び出し自体が失敗したことを表す"""
 
-    def __init__(self):
-        self.client = Anthropic(api_key=ANTHROPIC_API_KEY)
-        self.model = "claude-haiku-4-5-20251001"
 
-    def curate(self, articles: list[Article]) -> list[Article]:
-        """
-        全記事を Claude Haiku で一括評価
-        スコア（0-10）とジャンルを付与、別処理で日本語要約と評価理由を生成
-        """
-        if not articles:
-            return []
+def build_scoring_prompt(profile: Profile, articles: list[Article]) -> str:
+    """プロファイルのカテゴリと選定基準から採点プロンプトを組み立てる"""
+    categories = "\n".join(f"{key}: {c.label}（{c.description}）" for key, c in profile.categories.items())
+    lines = []
+    for i, article in enumerate(articles):
+        lead = (article.summary or "")[:150]
+        lines.append(f"{i+1}. {article.title}" + (f"\n   リード: {lead}" if lead else ""))
+    genre_keys = "|".join(profile.categories)
+    return f"""記事をジャンル分類・スコアリングしてください。
 
-        # ステップ1: スコア＋ジャンルの評価（シンプルな JSON）
-        articles = self._evaluate_articles(articles)
-
-        # ステップ2: 日本語要約の生成
-        articles = self._generate_summaries(articles)
-
-        # ステップ3: 評価理由の生成
-        articles = self._generate_evaluation_reasons(articles)
-
-        return articles
-
-    def _evaluate_articles(self, articles: list[Article]) -> list[Article]:
-        """スコアとジャンルだけを評価（JSON をシンプルに）"""
-        articles_list = "\n".join(
-            [f"{i+1}. {article.title}" for i, article in enumerate(articles)]
-        )
-
-        genres_description = "\n".join([
-            f"{genre_key}: {config['label']}"
-            for genre_key, config in GENRES.items()
-            if 'keywords' in config
-        ])
-
-        system_prompt = "JSONのみで返答してください。説明は不要です。"
-
-        user_prompt = f"""記事をジャンル分類・スコアリングしてください。
+【評価基準】
+{profile.selection_guide}
 
 【ジャンル】
-{genres_description}
+{categories}
 
 【記事】
-{articles_list}
+{chr(10).join(lines)}
 
-【形式】各行で: {{"id": 数字, "score": 0-10, "genre": "ai_tech|pm_product|business|finance"}}"""
+【形式】JSON 配列で、全記事について: [{{"id": 数字, "score": 0-10, "genre": "{genre_keys}"}}]"""
 
+
+def _strip_code_fence(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3]
+    return text.strip()
+
+
+class ArticleCurator:
+    """Claude Haiku でニュース記事をキュレーション（プロファイルの基準で評価する）"""
+
+    def __init__(self, profile: Profile):
+        self.client = Anthropic(api_key=ANTHROPIC_API_KEY)
+        self.model = "claude-haiku-4-5-20251001"
+        self.profile = profile
+
+    def curate(self, articles: list[Article]) -> list[Article]:
+        """全記事を採点し、日本語要約と評価理由も付ける（ローカル確認用のまとめ処理）"""
+        return self.enrich(self.score(articles))
+
+    def enrich(self, articles: list[Article]) -> list[Article]:
+        """選ばれた記事に日本語要約と評価理由を付ける"""
+        if not articles:
+            return articles
+        articles = self._generate_summaries(articles)
+        return self._generate_evaluation_reasons(articles)
+
+    def score(self, articles: list[Article]) -> list[Article]:
+        """スコアとジャンルを付ける。採点できなかった記事は curator_score=None のまま。
+        呼び出し自体が失敗したら ScoringError を出す"""
+        if not articles:
+            return articles
         try:
             response = self.client.messages.create(
                 model=self.model,
-                max_tokens=1000,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}]
+                max_tokens=max(1000, 40 * len(articles)),
+                system="JSONのみで返答してください。説明は不要です。",
+                messages=[{"role": "user", "content": build_scoring_prompt(self.profile, articles)}],
             )
-
-            response_text = response.content[0].text
-
-            # マークダウンコードブロックを削除
-            if response_text.startswith("```"):
-                response_text = response_text.strip()
-                # ``` で囲まれている場合を処理
-                if response_text.startswith("```json"):
-                    response_text = response_text[7:]  # ```json を削除
-                elif response_text.startswith("```"):
-                    response_text = response_text[3:]  # ``` を削除
-                if response_text.endswith("```"):
-                    response_text = response_text[:-3]  # 最後の ``` を削除
-                response_text = response_text.strip()
-
-            # JSON配列またはJSONL形式をパース
-            try:
-                # JSON配列の可能性
-                results = json.loads(response_text)
-                if isinstance(results, list):
-                    for result in results:
-                        article_id = result.get("id")
-                        if article_id and 0 < article_id <= len(articles):
-                            articles[article_id - 1].curator_score = result.get("score", 5)
-                            articles[article_id - 1].genre = result.get("genre", "unknown")
-                else:
-                    # 単一オブジェクト
-                    article_id = results.get("id")
-                    if article_id and 0 < article_id <= len(articles):
-                        articles[article_id - 1].curator_score = results.get("score", 5)
-                        articles[article_id - 1].genre = results.get("genre", "unknown")
-            except json.JSONDecodeError:
-                # JSONL形式（1行1個のJSON）の可能性
-                for line in response_text.strip().split("\n"):
-                    if not line.strip():
-                        continue
-                    try:
-                        result = json.loads(line)
-                        article_id = result.get("id")
-                        if article_id and 0 < article_id <= len(articles):
-                            articles[article_id - 1].curator_score = result.get("score", 5)
-                            articles[article_id - 1].genre = result.get("genre", "unknown")
-                    except json.JSONDecodeError:
-                        pass
-
-            logger.info(f"Evaluated {len(articles)} articles")
-            return articles
-
+            text = _strip_code_fence(response.content[0].text)
         except Exception as e:
-            logger.error(f"Error evaluating articles: {e}")
-            # デフォルト値を設定
-            for article in articles:
-                article.curator_score = 5
-                article.genre = "unknown"
-            return articles
+            raise ScoringError(str(e)) from e
+
+        try:
+            data = json.loads(text)
+            results = data if isinstance(data, list) else [data]
+        except json.JSONDecodeError:
+            # JSONL 形式（1 行 1 個）の可能性
+            results = []
+            for line in text.splitlines():
+                try:
+                    results.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+
+        for result in results:
+            if not isinstance(result, dict):
+                continue
+            article_id = result.get("id")
+            score = result.get("score")
+            if isinstance(article_id, int) and 0 < article_id <= len(articles) and isinstance(score, (int, float)):
+                articles[article_id - 1].curator_score = int(score)
+                articles[article_id - 1].genre = result.get("genre", "other")
+
+        scored = sum(1 for a in articles if a.curator_score is not None)
+        logger.info(f"Scored {scored}/{len(articles)} articles ({self.profile.key})")
+        return articles
 
     def _generate_summaries(self, articles: list[Article]) -> list[Article]:
         """日本語要約を生成"""
@@ -164,7 +150,8 @@ class ArticleCurator:
         if not articles:
             return articles
 
-        summaries_prompt = """以下のニュースタイトルについて、60-100字の簡潔な日本語要約を1行で生成してください。
+        summaries_prompt = f"""以下のニュースタイトルについて、60-100字の簡潔な日本語要約を1行で生成してください。
+読み手: {self.profile.reader_note}
 【重要】改行やコロン以外の記号は絶対に含めないこと。ID番号と要約のみを出力。
 
 """
@@ -296,7 +283,8 @@ class ArticleCurator:
         if not articles:
             return articles
 
-        reasons_prompt = """各記事の評価理由を40文字以内で。改行なし。
+        reasons_prompt = f"""各記事の評価理由を40文字以内で。改行なし。
+読み手: {self.profile.reader_note}
 
 """
         for i, article in enumerate(articles):
@@ -358,7 +346,7 @@ class ArticleCurator:
                 article.curator_reason = ""
             return articles
 
-    def generate_details(self, articles: list[Article], budget_seconds: float = 180) -> list[Article]:
+    def generate_details(self, articles: list[Article], budget_seconds: float = 150) -> list[Article]:
         """記事ごとに本文を取得し、概要ページ用の要点と解説を生成する（失敗しても例外は出さない）
         budget_seconds を過ぎたら残りの記事は概要なしにする（朝刊の送信を遅らせないため）"""
         deadline = time.monotonic() + budget_seconds
@@ -369,7 +357,7 @@ class ArticleCurator:
                 logger.warning(f"概要生成の制限時間を超えたため残りをスキップ: {article.url}")
                 continue
             try:
-                body = fetch_body(article.url)
+                body = fetch_body(article.url) if article.fetch_body else None
                 article.detail_from_body = body is not None
                 material = body or f"{article.title}\n{article.summary or ''}"
                 response = client.messages.create(
@@ -377,7 +365,8 @@ class ArticleCurator:
                     max_tokens=1500,
                     messages=[{
                         "role": "user",
-                        "content": DETAIL_PROMPT.format(title=article.title, material=material),
+                        "content": DETAIL_PROMPT.format(
+                            title=article.title, material=material, reader_note=self.profile.reader_note),
                     }],
                 )
                 parsed = parse_detail_response(response.content[0].text)
