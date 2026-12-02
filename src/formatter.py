@@ -1,28 +1,46 @@
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from .collectors.base import Article
-from .config import GENRES, TARGET_ARTICLE_COUNT
+from .profiles import Profile
 
 logger = logging.getLogger(__name__)
+
+JST = timezone(timedelta(hours=9))
+
+
+def _now() -> datetime:
+    """現在時刻（UTC）。テストで差し替えられるよう関数にしている"""
+    return datetime.now(timezone.utc)
+
+
+def failure_message(profile: Profile) -> dict:
+    """プロファイルの生成に失敗したときに送る 1 行"""
+    return {"type": "text", "text": f"⚠️ 本日の{profile.title}は生成に失敗しました"}
 
 
 class MessageFormatter:
     """キュレーション済み記事を LINE フレックスメッセージに整形"""
 
+    def __init__(self, profile: Profile):
+        self.profile = profile
+
     def select_articles(self, articles: list[Article]) -> list[Article]:
-        """スコア順に並べ、ジャンルが偏らないように配信する記事を選ぶ"""
-        scored_articles = [a for a in articles if a.curator_score is not None]
+        """採点済みかつ min_score 以上の記事をスコア順に並べ、ジャンルが偏らないように選ぶ"""
+        scored_articles = [
+            a for a in articles
+            if a.curator_score is not None and a.curator_score >= self.profile.min_score
+        ]
         scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
-        return self._select_balanced_articles(scored_articles, TARGET_ARTICLE_COUNT)
+        return self._select_balanced_articles(scored_articles, self.profile.target_count)
 
     def format_line_message(self, articles: list[Article], page_urls: Optional[dict[int, str]] = None) -> dict:
         """選定済みの記事を LINE フレックスメッセージにする（page_urls は {記事のインデックス: 概要ページ URL}）"""
         if not articles:
             return {
                 "type": "text",
-                "text": "本日配信する記事がありません。"
+                "text": f"本日の{self.profile.title}は該当記事がありませんでした"
             }
         return self._build_flex_message(articles, page_urls or {})
 
@@ -79,9 +97,10 @@ class MessageFormatter:
                 by_genre[genre] = []
             by_genre[genre].append(article)
 
-        for genre, genre_articles in by_genre.items():
-            if genre_articles:
-                selected.append(genre_articles[0])
+        # プロファイルのカテゴリ順に、各ジャンルの最高スコアを 1 件ずつ
+        for genre in list(self.profile.categories) + [g for g in by_genre if g not in self.profile.categories]:
+            if by_genre.get(genre):
+                selected.append(by_genre[genre][0])
 
         if len(selected) < target_count:
             remaining = [a for a in articles if a not in selected]
@@ -107,7 +126,7 @@ class MessageFormatter:
 
     def _build_flex_message(self, articles: list[Article], page_urls: dict[int, str]) -> dict:
         """LINE フレックスメッセージを構築"""
-        timestamp = datetime.now().strftime("%m月%d日")
+        timestamp = _now().astimezone(JST).strftime("%m月%d日")
 
         # デバッグ
         with_reason = sum(1 for a in articles if a.curator_reason)
@@ -115,9 +134,9 @@ class MessageFormatter:
 
         bubbles = []
         for index, article in enumerate(articles):
-            genre_config = GENRES.get(article.genre, {})
-            emoji = genre_config.get("emoji", "📄")
-            genre_label = genre_config.get("label", "その他")
+            category = self.profile.categories.get(article.genre or "")
+            emoji = category.emoji if category else "📄"
+            genre_label = category.label if category else "その他"
 
             # スコアを星表示
             score = article.curator_score or 0
@@ -207,7 +226,7 @@ class MessageFormatter:
 
         return {
             "type": "flex",
-            "altText": f"📰 {timestamp} の朝刊",
+            "altText": f"📰 {timestamp} の{self.profile.title}",
             "contents": {
                 "type": "carousel",
                 "contents": bubbles

@@ -1,6 +1,13 @@
 """LINE メッセージ整形のテスト"""
+from datetime import datetime, timezone
+
+from src import formatter as formatter_mod
 from src.collectors.base import Article
-from src.formatter import MessageFormatter
+from src.formatter import MessageFormatter, failure_message
+from src.profiles import get_profile
+
+DIGEST = get_profile("digest")
+HOIKU = get_profile("hoiku")
 
 
 def make_articles(n):
@@ -16,7 +23,7 @@ def footer(message, i):
 
 
 def test_footer_has_two_buttons_when_page_exists():
-    msg = MessageFormatter().format_line_message(make_articles(2), {0: "https://x/1.html"})
+    msg = MessageFormatter(DIGEST).format_line_message(make_articles(2), {0: "https://x/1.html"})
     buttons = footer(msg, 0)
     assert [b["action"]["label"] for b in buttons] == ["記事を読む", "概要を読む"]
     assert buttons[0]["action"]["uri"] == "https://example.com/0"
@@ -24,14 +31,52 @@ def test_footer_has_two_buttons_when_page_exists():
 
 
 def test_footer_single_button_without_page():
-    msg = MessageFormatter().format_line_message(make_articles(2), {0: "https://x/1.html"})
+    msg = MessageFormatter(DIGEST).format_line_message(make_articles(2), {0: "https://x/1.html"})
     assert [b["action"]["label"] for b in footer(msg, 1)] == ["記事を読む"]
 
 
 def test_format_does_not_reselect():
-    msg = MessageFormatter().format_line_message(make_articles(10))
+    msg = MessageFormatter(DIGEST).format_line_message(make_articles(10))
     assert len(msg["contents"]["contents"]) == 10
 
 
 def test_select_articles_limits_to_target():
-    assert len(MessageFormatter().select_articles(make_articles(20))) == 8
+    assert len(MessageFormatter(DIGEST).select_articles(make_articles(20))) == 8
+
+
+def test_select_drops_unscored_and_low():
+    arts = make_articles(3)
+    for a, sc in zip(arts, [None, 3, 7]):
+        a.curator_score = sc
+        a.genre = "industry"
+    assert [a.curator_score for a in MessageFormatter(HOIKU).select_articles(arts)] == [7]
+
+
+def test_empty_after_filter_returns_text():
+    arts = make_articles(2)
+    for a in arts:
+        a.curator_score = 2
+    f = MessageFormatter(HOIKU)
+    msg = f.format_line_message(f.select_articles(arts))
+    assert msg["type"] == "text"
+    assert "該当記事がありませんでした" in msg["text"]
+    assert "保育ダイジェスト" in msg["text"]
+
+
+def test_failure_message_text():
+    msg = failure_message(HOIKU)
+    assert msg == {"type": "text", "text": "⚠️ 本日の保育ダイジェストは生成に失敗しました"}
+
+
+def test_header_uses_title_and_jst_date(monkeypatch):
+    monkeypatch.setattr(formatter_mod, "_now", lambda: datetime(2026, 12, 2, 22, 30, tzinfo=timezone.utc))
+    msg = MessageFormatter(HOIKU).format_line_message(make_articles(1))
+    assert "12月03日" in msg["altText"]
+    assert "保育ダイジェスト" in msg["altText"]
+
+
+def test_card_uses_profile_category_label():
+    art = make_articles(1)[0]
+    art.genre = "national_policy"
+    msg = MessageFormatter(HOIKU).format_line_message([art])
+    assert "国の制度" in str(msg["contents"]["contents"][0]["body"])
