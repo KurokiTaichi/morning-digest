@@ -17,7 +17,13 @@ def curator_with(create, profile_key="hoiku"):
     c = ArticleCurator.__new__(ArticleCurator)
     c.model = "test"
     c.profile = get_profile(profile_key)
-    c.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    client = SimpleNamespace(messages=SimpleNamespace(create=create), options=[])
+
+    def with_options(**kw):
+        client.options.append(kw)
+        return client
+    client.with_options = with_options
+    c.client = client
     return c
 
 
@@ -66,3 +72,10 @@ def test_summary_prompt_excludes_detail_note():
     assert hoiku.detail_note
     assert all(hoiku.detail_note not in p for p in prompts)
     assert any(hoiku.reader_note in p for p in prompts)
+
+
+def test_score_and_enrich_use_short_timeout():
+    c = curator_with(lambda **kw: reply('[{"id": 1, "score": 7, "genre": "industry"}]'))
+    c.enrich(c.score(arts(1)))
+    assert c.client.options and all(o == {"timeout": 60, "max_retries": 1} for o in c.client.options)
+    assert len(c.client.options) >= 3

@@ -114,3 +114,32 @@ def test_build_saves_fallback_message_before_detail_pages(env, monkeypatch):
         main.run_build()
     labels = [b["action"]["label"] for b in load(env, "digest")["contents"]["contents"][0]["footer"]["contents"]]
     assert labels == ["記事を読む"]
+
+
+def test_run_build_prewrites_failure_for_all_profiles(env, monkeypatch):
+    """digest の途中で打ち切られても、hoiku 分も含めて『生成に失敗』が残っていること"""
+    def hang(profile):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(main, "collect", hang)
+    with pytest.raises(KeyboardInterrupt):
+        main.run_build()
+    assert "生成に失敗しました" in load(env, "digest")["text"]
+    assert "生成に失敗しました" in load(env, "hoiku")["text"]
+
+
+def test_send_all_falls_back_to_one_by_one(env, monkeypatch):
+    (env / "out").mkdir()
+    json.dump({"type": "text", "text": "D"}, open(env / "out" / "digest.json", "w"))
+    json.dump({"type": "text", "text": "H"}, open(env / "out" / "hoiku.json", "w"))
+    calls = []
+
+    def fake_send(msgs):
+        calls.append(msgs)
+        return len(msgs) == 1 and msgs[0]["text"] == "H"  # まとめ送信と D は拒否される
+    monkeypatch.setattr(main.LineSender, "send_messages", fake_send)
+    assert main.send_all() is True
+    assert calls == [
+        [{"type": "text", "text": "D"}, {"type": "text", "text": "H"}],
+        [{"type": "text", "text": "D"}],
+        [{"type": "text", "text": "H"}],
+    ]

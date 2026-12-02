@@ -80,3 +80,25 @@ def test_card_uses_profile_category_label():
     art.genre = "national_policy"
     msg = MessageFormatter(HOIKU).format_line_message([art])
     assert "国の制度" in str(msg["contents"]["contents"][0]["body"])
+
+
+def test_invalid_article_url_has_no_read_button():
+    art = make_articles(1)[0]
+    art.url = "javascript:alert(1)"
+    msg = MessageFormatter(DIGEST).format_line_message([art], {0: "https://x/1.html"})
+    assert [b["action"]["label"] for b in footer(msg, 0)] == ["概要を読む"]
+
+
+def test_non_ascii_url_is_encoded():
+    art = make_articles(1)[0]
+    art.url = "https://example.com/保育 ニュース"
+    uri = footer(MessageFormatter(DIGEST).format_line_message([art]), 0)[0]["action"]["uri"]
+    assert uri.isascii() and " " not in uri
+
+
+def test_no_buttons_means_no_footer():
+    """ボタンが 0 個なら footer を付けない（空の box は LINE に拒否される）"""
+    art = make_articles(1)[0]
+    art.url = "ftp://example.com/x"
+    bubble = MessageFormatter(DIGEST).format_line_message([art])["contents"]["contents"][0]
+    assert "footer" not in bubble

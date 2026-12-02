@@ -101,6 +101,9 @@ def build_profile(profile: Profile) -> None:
 def run_build() -> bool:
     """全プロファイルを順に作る（1 つの失敗は他に影響させない）"""
     validate_env()
+    # 途中でジョブが打ち切られても「生成に失敗」の 1 行は届くよう、先に全プロファイル分を書いておく
+    for profile in PROFILES:
+        save_message(profile, failure_message(profile))
     for profile in PROFILES:
         build_profile(profile)
     return True
@@ -117,7 +120,12 @@ def send_all() -> bool:
     if not messages:
         logger.error("送信するメッセージがありません")
         return False
-    return LineSender.send_messages(messages)
+    if LineSender.send_messages(messages):
+        return True
+    # まとめ送信が拒否された（不正なメッセージが混ざった等）ときは 1 通ずつ送り、届くものは届ける
+    logger.warning("まとめ送信に失敗したため 1 通ずつ送り直します")
+    results = [LineSender.send_messages([m]) for m in messages]
+    return any(results)
 
 
 if __name__ == "__main__":

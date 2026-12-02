@@ -16,8 +16,13 @@ def item(title, desc="", date="Wed, 02 Dec 2026 09:00:00 GMT"):
     return f"<item><title>{title}</title><link>https://example.com/{abs(hash(title))}</link><description><![CDATA[{desc}]]></description><pubDate>{date}</pubDate></item>"
 
 
-def use_xml(monkeypatch, xml):
-    monkeypatch.setattr(rss_reader.feedparser, "parse", lambda url: REAL_PARSE(xml))
+def use_xml(monkeypatch, xml, seen=None):
+    """requests.get をモックして XML を返す（timeout の値を seen に記録）"""
+    def fake_get(url, timeout=None, headers=None):
+        if seen is not None:
+            seen.append(timeout)
+        return type("R", (), {"content": xml.encode("utf-8"), "raise_for_status": lambda self: None})()
+    monkeypatch.setattr(rss_reader.requests, "get", fake_get)
 
 
 def test_captures_clean_summary(monkeypatch):
@@ -49,3 +54,10 @@ def test_copies_fetch_body_flag(monkeypatch):
     use_xml(monkeypatch, rss(item("a")))
     arts = RSSReader([Source("s", "u", fetch_body=False)]).collect()
     assert arts[0].fetch_body is False
+
+
+def test_fetches_feed_with_timeout(monkeypatch):
+    seen = []
+    use_xml(monkeypatch, rss(item("a")), seen)
+    RSSReader([Source("s", "u")]).collect()
+    assert seen and seen[0] is not None and seen[0] <= 30

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional
 
 import feedparser
+import requests
 from bs4 import BeautifulSoup
 
 from .base import BaseCollector, Article
@@ -12,6 +13,9 @@ from ..profiles import Source
 logger = logging.getLogger(__name__)
 
 SUMMARY_MAX_CHARS = 300
+# フィード取得のタイムアウト（秒）。feedparser 自身は無制限に待つため requests で取る
+FEED_TIMEOUT = 15
+USER_AGENT = "Mozilla/5.0 (compatible; morning-digest)"
 
 
 def _clean_summary(raw: str) -> Optional[str]:
@@ -47,7 +51,9 @@ class RSSReader(BaseCollector):
         return articles
 
     def _collect_source(self, source: Source) -> list[Article]:
-        feed = feedparser.parse(source.url)
+        response = requests.get(source.url, timeout=FEED_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        response.raise_for_status()
+        feed = feedparser.parse(response.content)
         if feed.bozo:
             logger.warning(f"RSS parsing error in {source.name}: {feed.bozo_exception}")
 

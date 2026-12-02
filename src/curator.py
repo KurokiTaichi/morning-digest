@@ -92,6 +92,10 @@ class ArticleCurator:
         self.model = "claude-haiku-4-5-20251001"
         self.profile = profile
 
+    def _create(self, **kwargs):
+        """Haiku 呼び出し（1 回あたり 60 秒・再試行 1 回まで。既定の 600 秒・2 回では朝の配信が遅れる）"""
+        return self.client.with_options(timeout=60, max_retries=1).messages.create(**kwargs)
+
     def curate(self, articles: list[Article]) -> list[Article]:
         """全記事を採点し、日本語要約と評価理由も付ける（ローカル確認用のまとめ処理）"""
         return self.enrich(self.score(articles))
@@ -109,7 +113,7 @@ class ArticleCurator:
         if not articles:
             return articles
         try:
-            response = self.client.messages.create(
+            response = self._create(
                 model=self.model,
                 max_tokens=max(1000, 40 * len(articles)),
                 system="JSONのみで返答してください。説明は不要です。",
@@ -161,7 +165,7 @@ class ArticleCurator:
         summaries_prompt += "\n出力形式: ID番号: 要約テキスト"
 
         try:
-            response = self.client.messages.create(
+            response = self._create(
                 model=self.model,
                 max_tokens=1000,
                 messages=[{"role": "user", "content": summaries_prompt}]
@@ -233,7 +237,7 @@ class ArticleCurator:
         translate_prompt += "\n出力形式: ID番号: 日本語翻訳"
 
         try:
-            response = self.client.messages.create(
+            response = self._create(
                 model=self.model,
                 max_tokens=500,
                 messages=[{"role": "user", "content": translate_prompt}]
@@ -294,7 +298,7 @@ class ArticleCurator:
         reasons_prompt += "\n出力: ID番号: 根拠テキスト"
 
         try:
-            response = self.client.messages.create(
+            response = self._create(
                 model=self.model,
                 max_tokens=1000,
                 messages=[{"role": "user", "content": reasons_prompt}]

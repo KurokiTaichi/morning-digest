@@ -2,6 +2,8 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+
+from requests.utils import requote_uri
 from .collectors.base import Article
 from .profiles import Profile
 
@@ -13,6 +15,21 @@ JST = timezone(timedelta(hours=9))
 def _now() -> datetime:
     """現在時刻（UTC）。テストで差し替えられるよう関数にしている"""
     return datetime.now(timezone.utc)
+
+
+# LINE の URI アクションの上限
+MAX_URI_LENGTH = 1000
+
+
+def safe_line_uri(url: str) -> Optional[str]:
+    """LINE のボタンに使える URI にする（http(s) のみ、全角や空白はエンコード、1000 字以内）。
+    使えなければ None（不正な 1 件で push 全体が拒否されるのを防ぐ）"""
+    if not url:
+        return None
+    uri = requote_uri(url.strip())
+    if not uri.lower().startswith(("http://", "https://")) or len(uri) > MAX_URI_LENGTH or not uri.isascii():
+        return None
+    return uri
 
 
 def failure_message(profile: Profile) -> dict:
@@ -111,7 +128,9 @@ class MessageFormatter:
     @staticmethod
     def _build_buttons(article_url: str, page_url: Optional[str]) -> list[dict]:
         """「記事を読む」と、概要ページがあれば「概要を読む」のボタンを作る"""
-        links = [("記事を読む", article_url)]
+        links = []
+        if safe_line_uri(article_url):
+            links.append(("記事を読む", safe_line_uri(article_url)))
         if page_url:
             links.append(("概要を読む", page_url))
         return [
@@ -215,13 +234,15 @@ class MessageFormatter:
                     "layout": "vertical",
                     "contents": body_contents
                 },
-                "footer": {
+            }
+            buttons = self._build_buttons(article.url, page_urls.get(index))
+            if buttons:  # 空の box は LINE に拒否されるので、ボタンがなければ footer を付けない
+                bubble["footer"] = {
                     "type": "box",
                     "layout": "horizontal",
                     "spacing": "sm",
-                    "contents": self._build_buttons(article.url, page_urls.get(index))
+                    "contents": buttons
                 }
-            }
             bubbles.append(bubble)
 
         return {
