@@ -1,204 +1,179 @@
 # 🌅 Morning Digest
 
-毎朝 LINE に「朝刊（わかりやすい AI・ビジネス）」と「保育ダイジェスト」を届ける自動配信システム
+毎朝 LINE に「**朝刊**（わかりやすい AI・ビジネス）」と「**保育ダイジェスト**」を届ける自動配信システムです。各記事には、原文へのリンクと、AI が作った日本語の概要ページへのリンクが付きます。
 
 ## ✨ 特徴
 
-- **自動キュレーション** — Claude Haiku がリアルタイムで最適な記事を選別
-- **配信プロファイル** — 配信の種類ごとに集め先・カテゴリ・選定基準を `src/profiles.py` で定義
-- **カード型UI** — LINE フレックスメッセージで見やすく表示
-- **完全自動化** — GitHub Actions で毎朝 7:00（JST）に配信
-- **格安運用** — 月額コスト約 400 円前後の見込み（Claude Haiku。概要ページ生成を含む）
-- **セキュリティ重視** — API キーは暗号化 + GitHub Secrets で管理
+- **2 種類の配信** — 朝刊と保育ダイジェストを、1 回の送信（LINE の通数は 1 日 1 通）でまとめて届ける
+- **AI による選定と要約** — Claude Haiku が記事を採点し、カテゴリのバランスと国内・海外の比率を見て 8 件ずつ選ぶ。日本語の要約も作る
+- **概要ページ** — 「概要を読む」で、要点と解説のページが開く。閲覧は本人だけに制限
+- **時刻どおりに起動** — Cloudflare Worker が毎朝 7:00 に起動し、GitHub の cron を予備にする
+- **PC 不要** — すべてクラウド（GitHub Actions・Cloudflare）で動く
+- **低コスト** — Claude API だけで月 400〜500 円前後の見込み（他は無料枠）
 
 ## 📋 配信内容
 
-毎朝、2 つのメッセージを 1 回の push でまとめて配信します（LINE の通数は 1 通）。
+採点時に Haiku が記事ごとに「出来事のラベル」を付け、同じ出来事を報じる記事は 1 件だけにします。
 
-共通: 採点時に Haiku が記事ごとに「出来事のラベル（topic）」を付け、同じ出来事を報じる記事は 1 件だけにします。
+### 朝刊（`digest`）— IT の専門家でなくてもわかる内容
 
-### 朝刊（`digest`）— IT の専門家でなくてもわかる内容に絞る
-
-8 件のうち海外の記事を 3〜4 件入れます（`min_overseas` / `max_overseas`。日本が半数以上）。英語の記事も日本語でかみくだいて要約します。
+8 件のうち、海外の記事を 3〜4 件入れます（日本が半数以上）。英語の記事も日本語でかみくだいて要約します。
 
 | カテゴリ | 主な集め先 |
-|---------|--------|
+|---|---|
 | 🤖 AI・テック（やさしめ） | The Verge AI, MIT Technology Review, WIRED, Ben's Bites, One Useful Thing, ITmedia AI+, TechnoEdge |
 | 📊 PM・プロダクト | Lenny's Newsletter |
 | 📚 ビジネス | TechCrunch |
 | 💹 お金・投資 | （上記から該当するもの） |
 
-### 保育ダイジェスト（`hoiku`）— 保育事業者として動向を追う
+### 保育ダイジェスト（`hoiku`）— 保育事業者として業界の動向を追う
+
+8 件のうち、海外の記事を 2〜4 件入れます。スコア 5 未満の記事は配信しません。
 
 | カテゴリ | 主な集め先 |
-|---------|--------|
+|---|---|
 | 🏘️ 自治体の制度 / 🏛️ 国の制度 / 📉 人口・統計 / 🏢 企業・業界 / 📎 その他 | Google ニュース（保育園・保育士と制度・こども家庭庁・少子化）、PR TIMES（Google ニュース経由）、厚生労働省 新着 |
 | 🌏 海外の動向 | Google News（米国・英国・オーストラリア）、EdSurge・The 74（保育・幼児教育の記事のみ） |
 
-- 入園申込・募集案内・説明会など毎年決まって出るお知らせは除外します（スコア 5 未満は配信しない）
-- 8 件のうち海外の記事を 2〜4 件入れます（日本が半数以上）
+- 入園申込・募集案内・説明会など、毎年決まって出るお知らせは除外します
 - 解説ページの最後に「保育事業者にとっての意味」を添えます
-- 該当記事がない日は「本日の保育ダイジェストは該当記事がありませんでした」、失敗した日は「⚠️ …生成に失敗しました」の 1 行が届きます
+- 該当記事がない日は「本日の保育ダイジェストは該当記事がありませんでした」、失敗した日は「⚠️ …生成に失敗しました」の 1 行が届きます（朝刊も同じ）
+
+### LINE のカード
+
+```
+┌──────────────────────────────┐
+│ 🏛️ 国の制度                   │
+│ 📅 3時間前 🇯🇵                 │
+│ 日本版DBSのシステム完成が大幅に │
+│ 遅れ、施行時の運用に影響が出る… │
+│ ★★★★ 事業者の実務に直結する   │
+├──────────────────────────────┤
+│  記事を読む    │  概要を読む    │
+└──────────────────────────────┘
+```
+
+- **記事を読む**: 原文のページ
+- **概要を読む**: 要点（3〜5 個）と解説（300〜500 字）のページ。初回は Cloudflare のログイン画面が出るので、メールに届くコードでログインする
+
+## 🛠️ 仕組み
+
+```
+⏰ 7:00 JST  Cloudflare Worker（cloudflare/dispatcher）が GitHub の workflow_dispatch を呼ぶ
+             （予備: GitHub の cron 7:30 JST。その日すでに成功していればスキップ）
+        ↓
+GitHub Actions（.github/workflows/morning_digest.yml）
+  build: プロファイルごと（src/profiles.py: digest → hoiku。1 つの失敗は他に影響しない）
+    【収集】   RSS（キーワード絞り込み・リード文つき。各 15 秒のタイムアウト）
+    【候補】   24 時間以内・重複除去・新しい順に 60〜80 件
+    【採点】   Haiku がスコア・カテゴリ・出来事のラベルを付ける（採点できない記事は除外）
+    【選定】   min_score 以上 → 同じ出来事は 1 件 → 海外の下限・上限 → カテゴリのバランス → 8 件
+    【要約】   選んだ記事だけ日本語要約と評価理由
+    【概要】   本文を取得し要点と解説 → site/{日付}/{プロファイル}/{n}.html
+    【保存】   out/{プロファイル}.json（開始時に「生成に失敗」を先に書いておく）
+  publish: Cloudflare Pages に日付ブランチで公開（Cloudflare Access で本人のみ閲覧可）
+  send:    LINE Messaging API に 1 回の push でまとめて送信（拒否されたら 1 通ずつ送り直す）
+```
 
 ## 🚀 セットアップ
 
-### 1. リポジトリをクローン
+### 1. リポジトリとローカル環境
 
 ```bash
 git clone https://github.com/KurokiTaichi/morning-digest.git
 cd morning-digest
-```
-
-### 2. 環境変数を設定
-
-```bash
-cp .env.example .env
-```
-
-`.env` に以下の情報を入力：
-
-```env
-ANTHROPIC_API_KEY=sk-ant-...
-LINE_CHANNEL_ACCESS_TOKEN=...
-LINE_USER_ID=U...
-```
-
-### 3. 依存関係をインストール
-
-```bash
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env   # ANTHROPIC_API_KEY / LINE_CHANNEL_ACCESS_TOKEN / LINE_USER_ID を記入
 ```
 
-### 4. ローカルテスト
+### 2. GitHub Secrets
+
+リポジトリの **Settings → Secrets and variables → Actions** に登録します。
+
+| 名前 | 内容 |
+|---|---|
+| `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) の **API keys** で作成 |
+| `LINE_CHANNEL_ACCESS_TOKEN` | [LINE Developers Console](https://developers.line.biz/console/) の Messaging API チャネルで発行 |
+| `LINE_USER_ID` | 同チャネルの設定画面で確認 |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare の API トークン（権限: Cloudflare Pages の編集） |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare ダッシュボードの「Workers & Pages」に表示される Account ID |
+
+`gh secret set 名前` を実行し、**Enter を押したあとに値を貼り付けます**（値をコマンドの後ろに付けない）。
+
+### 3. Cloudflare（概要ページと閲覧制限）
+
+1. Pages プロジェクト `morning-digest-vzptnx` を作成する（ダッシュボードの「Continue to Pages」→「Drag and drop your files」）
+2. プロジェクトの **Settings → General → Preview access** で「**Restrict previews**」を押し、プレビュー（毎日の概要ページ）を本人だけに制限する
+
+### 4. Cloudflare Worker（毎朝の起動）
 
 ```bash
-python -m src.main
+cd cloudflare/dispatcher
+npx wrangler@4.169.0 deploy
+npx wrangler@4.169.0 secret put GITHUB_TOKEN --name morning-digest-dispatcher   # Enter のあと、GitHub のトークンを貼り付け
 ```
 
-## 📱 LINE への配信設定
+GitHub のトークンは https://github.com/settings/personal-access-tokens/new で作ります（fine-grained。Repository access: `morning-digest` のみ、Permissions: **Actions = Read and write**、有効期限は最長 1 年）。
 
-### LINE Messaging API チャネル作成
+## 🧪 動作確認とテスト
 
-1. [LINE Developers Console](https://developers.line.biz/console/) にアクセス
-2. 新規チャネルを作成（Messaging API）
-3. **Channel access token** をコピー → `.env` に入力
-4. **User ID** を取得 → `.env` に入力
-
-## 🔧 GitHub Actions での自動実行
-
-### Secrets に登録
-
-GitHub リポジトリの **Settings → Secrets and variables** に以下を登録：
-
-```
-ANTHROPIC_API_KEY
-LINE_CHANNEL_ACCESS_TOKEN
-LINE_USER_ID
-```
-
-### 自動配信スケジュール
-
-毎朝 **7:00（JST）** に自動実行
-
-手動実行したい場合：
 ```bash
-gh workflow run morning_digest.yml -R <owner>/<repo>
+python -m src.main build     # 記事を集めて out/ と site/ を作る（LINE には送らない。Claude API は使う）
+python -m src.main send      # out/*.json を LINE に送る
+python -m pytest tests       # Python のテスト
+node --test cloudflare/dispatcher/test/index.test.mjs   # Worker のテスト
 ```
 
-## 📊 配信メッセージ例
+引数なしの `python -m src.main` は build と send を続けて実行するので、**LINE に届きます**。
 
-```
-┌─────────────────────────────────┐
-│ 🤖 AI・テクノロジー               │
-│ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │
-│ New AI Model Beats GPT-4         │
-│                                  │
-│ OpenAI が新型AIモデルを発表。    │
-│ 自動推論機能が大幅改善され、    │
-│ 従来のモデルより35%高速化。    │
-│ 複雑な問題解決能力も向上し...   │
-│                                  │
-│ 📅 2時間前                       │
-│ ⭐⭐⭐⭐⭐                      │
-│                                  │
-│ ┌──────────────────────────┐   │
-│ │    記事を読む              │   │
-│ └──────────────────────────┘   │
-└─────────────────────────────────┘
+GitHub Actions を手動で動かす場合（LINE に届きます）:
+
+```bash
+gh workflow run morning_digest.yml --ref main
 ```
 
-## 🛠️ アーキテクチャ
+## 📝 設定のカスタマイズ
 
-```
-プロファイルごと（src/profiles.py: digest → hoiku の順。1 つの失敗は他に影響しない）
-  【収集】 RSS（キーワード絞り込み・リード文つき）
-  【候補】 24 時間以内・重複除去・新しい順に最大 60 件
-  【採点】 Claude Haiku がプロファイルの基準でスコアとカテゴリを付ける（採点できない記事は除外）
-  【選定】 min_score 以上を、カテゴリのバランスを取って最大 8 件
-  【要約】 選んだ記事だけ日本語要約と評価理由
-  【概要ページ】 本文取得＋要点と解説 → site/{日付}/{プロファイル}/{n}.html
-  【保存】 out/{プロファイル}.json
-        ↓
-【公開】 Cloudflare Pages（日付ブランチ、Access で本人のみ閲覧可）
-        ↓
-【配信】 LINE Messaging API に 1 回の push でまとめて送信
-```
+配信の種類は `src/profiles.py` の `PROFILES` で定義します。集め先や選び方の変更は、ほぼこのファイルだけで済みます。
 
-## 💰 コスト試算
-
-- **Claude API（Haiku）** — 月額 400 円前後の見込み（採点・要約・最大 16 件の概要。実額は Anthropic Console の Usage で確認）
-- **LINE Messaging API** — 月額 $0（1 日 1 通、無料枠内）
-- **Cloudflare Pages / Access** — 月額 $0（無料枠内）
-- **GitHub Actions** — 月額 $0（公開リポジトリ）
-
-## 📚 API キー取得方法
-
-### ANTHROPIC_API_KEY
-
-1. [console.anthropic.com](https://console.anthropic.com) にログイン
-2. **API keys** → **Create Key**
-3. トークンをコピー
-
-### LINE_CHANNEL_ACCESS_TOKEN & LINE_USER_ID
-
-1. [LINE Developers Console](https://developers.line.biz/console/) にログイン
-2. Messaging API チャネルを選択
-3. **Channel access token** をコピー
-4. チャネル設定で **User ID** を確認
-
-## 🔐 セキュリティ
-
-- API キーは `.env`（`.gitignore` 対象）で管理
-- GitHub Secrets で暗号化保管
-- 本番環境（GitHub Actions）では環境変数として注入
-- ローカル開発時は `~/.secrets/` で暗号化ストレージを活用可能
-
-## 📝 設定カスタマイズ
-
-配信の種類は `src/profiles.py` の `PROFILES` で定義します。`Profile` の主な項目:
-
-- `sources` — 集め先（`Source(name, url, keywords=None, fetch_body=True, max_items=20)`）。Google ニュース検索は `google_news(name, query)`
+- `sources` — 集め先。`Source(name, url, keywords=None, fetch_body=True, max_items=20, region="jp")`。Google ニュース検索は `google_news(name, query, edition="JP" | "US" | "GB" | "AU")`
 - `categories` — カテゴリ（ラベル・絵文字・振り分けのヒント）
 - `selection_guide` — 採点で重視すること・除外すること
 - `reader_note` / `detail_note` — 誰向けに書くか / 解説ページだけに付ける指示
-- `target_count`（8）、`min_score`、`window_hours`（24）、`max_candidates`（60）、`min_overseas`（海外記事の最低件数。集め先の `region` で国内／海外を区別）
+- `target_count`（8）、`min_score`、`window_hours`（24）、`max_candidates`
+- `min_overseas` / `max_overseas` — 海外の記事の下限・上限（集め先の `region` で国内・海外を区別）
 
-プロファイルを追加すると、LINE のメッセージと概要ページのフォルダが 1 つ増えます（1 回の push は 5 メッセージまで）。
+プロファイルを追加すると、LINE のメッセージと概要ページのフォルダが 1 つずつ増えます（1 回の push は 5 メッセージまで）。
+
+## 💰 コスト
+
+| サービス | 月額 |
+|---|---|
+| Claude API（Haiku） | 400〜500 円前後の見込み（採点・要約・最大 16 件の概要）。実額は Anthropic Console の **Usage / Cost** で確認 |
+| LINE Messaging API | 無料（1 日 1 通） |
+| Cloudflare Pages / Access / Workers | 無料枠内 |
+| GitHub Actions | 無料（公開リポジトリ） |
+
+## 🔐 セキュリティ
+
+- API キー類は `.env`（`.gitignore` 対象）と GitHub Secrets / Cloudflare の secret で管理する
+- 概要ページは Cloudflare Access で本人のメールアドレスだけが閲覧できる（`noindex` 付き）
+- 原文の本文取得は http(s) のみ。内部ネットワークのアドレスへの接続はリダイレクト先や接続直後も含めて拒否し、読み込みは 3MB までに制限する
+- ワークフローの権限は `contents: read` と `actions: read` だけ
+- Worker の GitHub トークンは、このリポジトリの Actions の読み書きだけに絞る。Worker は HTTP の入口を持たない
 
 ## 🐛 トラブルシューティング
 
-### LINE にメッセージが届かない
-
-- API キーが正しいか確認
-- LINE チャネルが有効になっているか確認
-- User ID が正しいか確認
-
-### Claude API エラーが出る
-
-- `ANTHROPIC_API_KEY` が正しく設定されているか確認
-- アカウントの利用限度額を確認
+| 症状 | 確認すること |
+|---|---|
+| 何日も届かない | `gh workflow list --all` で `disabled_inactivity` になっていないか。公開リポジトリは 60 日コミットがないと cron が止まる → `gh workflow enable morning_digest.yml` |
+| 7 時台に届かず、昼や夜に届く | Worker からの起動が失敗し、予備の GitHub cron（遅れることがある）で届いている。GitHub トークンの期限切れを疑い、作り直して `secret put` し直す（Cloudflare ダッシュボードの Worker のログでも確認できる） |
+| 「概要を読む」が開けない | 公開直後の数十秒〜数分は反映待ちで 404 になることがある。ログイン画面が出たら、Cloudflare に登録したメールアドレスでログインする |
+| 「⚠️ …生成に失敗しました」が届く | GitHub Actions の実行ログを確認する（RSS の取得や Claude API のエラーなど） |
+| LINE に届かない | `LINE_CHANNEL_ACCESS_TOKEN` / `LINE_USER_ID` が正しいか、チャネルが有効か |
+| Claude API のエラー | `ANTHROPIC_API_KEY` と、Console のクレジット残高・利用上限 |
 
 ## 📄 ライセンス
 
@@ -206,42 +181,6 @@ MIT
 
 ## 🙏 謝辞
 
-- [Claude API](https://anthropic.com/) — AI キュレーション
-- [LINE Messaging API](https://developers.line.biz/) — 配信インフラ
-- [Cloudflare Pages](https://pages.cloudflare.com/) — 概要ページの配信
-
-## 📝 概要ページ（「概要を読む」ボタン）
-
-各カードには「記事を読む」（原文）と「概要を読む」の 2 つのボタンがあります。
-
-- 概要ページは、配信する記事の本文を取得し、Claude Haiku が作った要点（3〜5 個）と解説（300〜500 字）を載せた静的 HTML です
-- GitHub Actions で `site/` に生成し、Cloudflare Pages に日付ごとのブランチで公開します（`https://YYYY-MM-DD.morning-digest-vzptnx.pages.dev/{プロファイル}/n.html`）
-- 閲覧は Cloudflare Access で本人のメールアドレスだけに制限しています（プレビューデプロイに Access ポリシーを適用）
-- 必要な GitHub Secrets: `CLOUDFLARE_API_TOKEN`（Cloudflare Pages: 編集）、`CLOUDFLARE_ACCOUNT_ID`
-- 実行は `python -m src.main build`（全プロファイルのページと `out/*.json` を作る）→ Pages に公開 → `python -m src.main send`（まとめて LINE 送信）の順です。引数なしなら build と send を続けて実行します
-- 本文を取得できなかった記事は、タイトルとリード文から概要を作り、ページ上にその旨を表示します。概要を作れなかった記事は「記事を読む」ボタンだけになります
-- テスト: `pip install -r requirements-dev.txt && python -m pytest tests`
-
-## ⏰ 毎朝の起動（Cloudflare Worker ＋ GitHub cron の予備）
-
-GitHub Actions の cron は数時間遅れることがあるため、起動は 2 段構えです。
-
-- **メイン**: Cloudflare Worker `morning-digest-dispatcher`（`cloudflare/dispatcher/`）が毎朝 7:00 JST に `workflow_dispatch` を呼びます
-- **予備**: GitHub の cron（7:30 JST 予約）。その日（JST）すでに main で成功した実行があれば、`guard` ジョブが本体をスキップするので二重には届きません
-
-### Worker のデプロイ
-
-```bash
-cd cloudflare/dispatcher
-npx wrangler@4.169.0 deploy
-npx wrangler@4.169.0 secret put GITHUB_TOKEN   # Enter のあと、GitHub のトークンを貼り付け
-node --test test/index.test.mjs                 # テスト
-```
-
-### GitHub トークンの作り直し（有効期限が切れたとき）
-
-期限が切れると Worker からの起動が失敗し、予備の cron（遅れることがある）だけで届くようになります。
-
-1. https://github.com/settings/personal-access-tokens/new で fine-grained トークンを作る（Repository access: `morning-digest` のみ、Permissions: Actions = Read and write）
-2. `cloudflare/dispatcher` で `npx wrangler@4.169.0 secret put GITHUB_TOKEN` を実行し、新しいトークンを登録する
-
+- [Claude API](https://anthropic.com/) — 記事の採点・要約・概要
+- [LINE Messaging API](https://developers.line.biz/) — 配信
+- [Cloudflare Pages / Access / Workers](https://www.cloudflare.com/) — 概要ページ・閲覧制限・毎朝の起動
