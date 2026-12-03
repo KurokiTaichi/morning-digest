@@ -1,0 +1,10 @@
+# 毎朝 GitHub Actions を起動する Worker（デプロイ: このフォルダで npx wrangler@4.169.0 deploy）
+name = "morning-digest-dispatcher"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# HTTP の入口は使わないので workers.dev の URL も公開しない
+workers_dev = false
+
+[triggers]
+# UTC 22:00 = JST 7:00
+crons = ["0 22 * * *"]

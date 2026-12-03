@@ -1,17 +1,50 @@
 name: Morning Digest
 
 on:
+  # メインの起動は Cloudflare Worker（cloudflare/dispatcher）が毎朝 7:00 JST に workflow_dispatch で行う。
+  # GitHub の cron は数時間遅れることがあるため予備（7:30 JST 予約）。その日すでに成功していればスキップする
   schedule:
-    # JST 7:00 = UTC 22:00 (前日)
-    - cron: '0 22 * * *'
-  workflow_dispatch:  # 手動実行ボタン（テスト用）
+    - cron: '30 22 * * *'
+  workflow_dispatch:  # Cloudflare からの起動・手動実行
 
 # リポジトリへの書き込みは不要（概要ページは Cloudflare Pages に公開する）
 permissions:
   contents: read
+  actions: read  # 今日すでに成功した実行があるかを調べるため
+
+# Cloudflare 起動の実行中に予備の cron が来ても、終わってから判定するよう直列にする
+concurrency:
+  group: morning-digest
+  cancel-in-progress: false
 
 jobs:
+  # 予備の cron で起動したとき、今日（JST）すでに main で成功した実行があれば本体をスキップする
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check today's delivery
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          TODAY=$(TZ=Asia/Tokyo date +%Y-%m-%d)
+          COUNT=$(gh api "repos/$REPO/actions/workflows/morning_digest.yml/runs?branch=main&status=success&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select(((.created_at | fromdateiso8601) + 32400 | strftime(\"%Y-%m-%d\")) == \"$TODAY\")] | length")
+          echo "今日（$TODAY JST）の成功済み実行: $COUNT 件"
+          if [ "$COUNT" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+
   send-digest:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
