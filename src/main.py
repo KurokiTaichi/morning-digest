@@ -1,4 +1,6 @@
+import json
 import logging
+import os
 import sys
 from datetime import datetime
 
@@ -8,6 +10,7 @@ from .collectors.rss_reader import RSSReader
 from .curator import ArticleCurator
 from .formatter import MessageFormatter
 from .line_sender import LineSender
+from .page_builder import build_pages, jst_date_str
 from .collectors.base import Article
 
 # ロギング設定
@@ -16,6 +19,10 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+# build で作った LINE メッセージの保存先（send で読む）
+MESSAGE_PATH = os.path.join("out", "message.json")
+SITE_DIR = "site"
 
 
 def deduplicate_articles(articles: list[Article]) -> list[Article]:
@@ -30,8 +37,18 @@ def deduplicate_articles(articles: list[Article]) -> list[Article]:
     return unique
 
 
-def run_morning_digest():
-    """朝刊パイプラインを実行"""
+def build_detail_pages(curator: ArticleCurator, selected: list[Article]) -> dict[int, str]:
+    """配信する記事の概要ページを作る。失敗しても空の dict を返して朝刊は続ける"""
+    try:
+        curator.generate_details(selected)
+        return build_pages(selected, jst_date_str(), out_dir=SITE_DIR)
+    except Exception as e:
+        logger.error(f"概要ページの生成に失敗（ボタンは「記事を読む」のみにします）: {e}", exc_info=True)
+        return {}
+
+
+def run_morning_digest(send: bool = True):
+    """朝刊パイプラインを実行（send=False ならメッセージを保存するだけで送らない）"""
     logger.info("=" * 50)
     logger.info("Morning Digest Started")
     logger.info("=" * 50)
@@ -95,14 +112,24 @@ def run_morning_digest():
         curated_articles = curator.curate(all_articles)
         logger.info(f"Curated: {len(curated_articles)} articles")
 
-        # ステップ6: メッセージをフォーマット
-        logger.info("Step 6: Formatting message...")
+        # ステップ6: 配信する記事を選び、概要ページを作る
+        logger.info("Step 6: Selecting articles and building detail pages...")
         formatter = MessageFormatter()
-        message = formatter.format_line_message(curated_articles)
+        selected = formatter.select_articles(curated_articles)
+        # 概要づくりで時間切れになっても送れるよう、先に概要なしのメッセージを保存しておく
+        save_message(formatter.format_line_message(selected))
+        page_urls = build_detail_pages(curator, selected)
 
-        # ステップ7: LINE に送信
-        logger.info("Step 7: Sending to LINE...")
-        success = LineSender.send_message(message)
+        # ステップ7: 概要ページのリンク付きでメッセージを保存し直す
+        logger.info("Step 7: Formatting message...")
+        if page_urls:
+            save_message(formatter.format_line_message(selected, page_urls))
+
+        if not send:
+            return True
+
+        # ステップ8: LINE に送信
+        success = send_saved_message()
 
         if success:
             logger.info("✅ Morning Digest completed successfully!")
@@ -127,6 +154,29 @@ def run_morning_digest():
         return False
 
 
+def save_message(message: dict) -> None:
+    """LINE メッセージを send 用に保存する"""
+    os.makedirs(os.path.dirname(MESSAGE_PATH), exist_ok=True)
+    with open(MESSAGE_PATH, "w", encoding="utf-8") as f:
+        json.dump(message, f, ensure_ascii=False)
+    logger.info(f"Message saved: {MESSAGE_PATH}")
+
+
+def send_saved_message() -> bool:
+    """build で保存したメッセージを LINE に送る"""
+    logger.info("Sending to LINE...")
+    with open(MESSAGE_PATH, encoding="utf-8") as f:
+        message = json.load(f)
+    return LineSender.send_message(message)
+
+
 if __name__ == "__main__":
-    success = run_morning_digest()
+    # 使い方: python -m src.main [build|send]（引数なしは build と send を続けて実行）
+    mode = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if mode == "build":
+        success = run_morning_digest(send=False)
+    elif mode == "send":
+        success = send_saved_message()
+    else:
+        success = run_morning_digest(send=True)
     sys.exit(0 if success else 1)

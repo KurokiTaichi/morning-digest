@@ -16,6 +16,9 @@ class Article:
     curator_score: Optional[int] = None  # Claude キュレーション後のスコア（0-10）
     curator_summary: Optional[str] = None  # Claude による日本語要約
     curator_reason: Optional[str] = None  # Claude による評価理由
+    detail_points: list[str] = field(default_factory=list)  # 概要ページ用の要点
+    detail_explanation: Optional[str] = None  # 概要ページ用の解説
+    detail_from_body: bool = False  # 本文をもとに概要を作れたか
 
 
 class BaseCollector(ABC):

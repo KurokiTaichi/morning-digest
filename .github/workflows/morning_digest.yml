@@ -6,14 +6,20 @@ on:
     - cron: '0 22 * * *'
   workflow_dispatch:  # 手動実行ボタン（テスト用）
 
+# リポジトリへの書き込みは不要（概要ページは Cloudflare Pages に公開する）
+permissions:
+  contents: read
+
 jobs:
   send-digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -24,14 +30,42 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run morning digest
+      - name: Build digest and detail pages
+        id: build
+        # 概要づくりが長引いても送信の時間を残す（概要なしのメッセージは先に保存される）
+        timeout-minutes: 8
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
-        run: python -m src.main
+        run: python -m src.main build
+
+      # 概要ページを Cloudflare Pages に日付ブランチで公開（閲覧は Cloudflare Access で制限）。失敗しても LINE は送る
+      - name: Publish detail pages
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: morning-digest-vzptnx
+          WRANGLER: wrangler@4.169.0
+        run: |
+          if [ ! -d site ] || [ -z "$(ls site)" ]; then
+            echo "::warning::概要ページがないため公開をスキップします"
+            exit 0
+          fi
+          DATE=$(ls site | sort | tail -n 1)
+          # 初回だけプロジェクトを作る（既にあれば失敗するので無視）
+          npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch=main || true
+          npx --yes "$WRANGLER" pages deploy "site/$DATE" --project-name="$PROJECT" --branch="$DATE" --commit-dirty=true
+
+      - name: Send to LINE
+        if: always() && hashFiles('out/message.json') != ''
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+        run: python -m src.main send
 
       - name: Notify on failure
         if: failure()
