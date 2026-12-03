@@ -221,3 +221,27 @@ MIT
 - 実行は `python -m src.main build`（全プロファイルのページと `out/*.json` を作る）→ Pages に公開 → `python -m src.main send`（まとめて LINE 送信）の順です。引数なしなら build と send を続けて実行します
 - 本文を取得できなかった記事は、タイトルとリード文から概要を作り、ページ上にその旨を表示します。概要を作れなかった記事は「記事を読む」ボタンだけになります
 - テスト: `pip install -r requirements-dev.txt && python -m pytest tests`
+
+## ⏰ 毎朝の起動（Cloudflare Worker ＋ GitHub cron の予備）
+
+GitHub Actions の cron は数時間遅れることがあるため、起動は 2 段構えです。
+
+- **メイン**: Cloudflare Worker `morning-digest-dispatcher`（`cloudflare/dispatcher/`）が毎朝 7:00 JST に `workflow_dispatch` を呼びます
+- **予備**: GitHub の cron（7:30 JST 予約）。その日（JST）すでに main で成功した実行があれば、`guard` ジョブが本体をスキップするので二重には届きません
+
+### Worker のデプロイ
+
+```bash
+cd cloudflare/dispatcher
+npx wrangler@4.169.0 deploy
+npx wrangler@4.169.0 secret put GITHUB_TOKEN   # Enter のあと、GitHub のトークンを貼り付け
+node --test test/index.test.mjs                 # テスト
+```
+
+### GitHub トークンの作り直し（有効期限が切れたとき）
+
+期限が切れると Worker からの起動が失敗し、予備の cron（遅れることがある）だけで届くようになります。
+
+1. https://github.com/settings/personal-access-tokens/new で fine-grained トークンを作る（Repository access: `morning-digest` のみ、Permissions: Actions = Read and write）
+2. `cloudflare/dispatcher` で `npx wrangler@4.169.0 secret put GITHUB_TOKEN` を実行し、新しいトークンを登録する
+
