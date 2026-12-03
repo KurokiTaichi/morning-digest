@@ -12,6 +12,7 @@ class Source:
     keywords: Optional[list[str]] = None  # 指定時はタイトルかリード文に含む記事だけ残す
     fetch_body: bool = True  # False なら原文の本文を取りにいかない
     max_items: int = 20  # キーワードで絞った後の最大件数
+    region: str = "jp"  # "jp"（国内）か "overseas"（海外）
 
 
 @dataclass
@@ -36,6 +37,7 @@ class Profile:
     min_score: int = 0
     window_hours: int = 24
     max_candidates: int = 60
+    min_overseas: int = 0  # 海外の記事を最低何件入れるか（候補にあれば）
 
 
 def google_news(name: str, query: str, max_items: int = 10) -> Source:
@@ -48,15 +50,15 @@ DIGEST = Profile(
     key="digest",
     title="朝刊",
     sources=[
-        Source("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
-        Source("MIT Technology Review AI", "https://www.technologyreview.com/topic/artificial-intelligence/feed"),
-        Source("WIRED AI", "https://www.wired.com/feed/tag/ai/latest/rss"),
-        Source("Ben's Bites", "https://www.bensbites.com/feed"),
-        Source("One Useful Thing", "https://www.oneusefulthing.org/feed"),
+        Source("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", region="overseas"),
+        Source("MIT Technology Review AI", "https://www.technologyreview.com/topic/artificial-intelligence/feed", region="overseas"),
+        Source("WIRED AI", "https://www.wired.com/feed/tag/ai/latest/rss", region="overseas"),
+        Source("Ben's Bites", "https://www.bensbites.com/feed", region="overseas"),
+        Source("One Useful Thing", "https://www.oneusefulthing.org/feed", region="overseas"),
         Source("ITmedia AI+ (jp)", "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml"),
         Source("TechnoEdge (jp)", "https://www.techno-edge.net/rss20/index.rdf"),
-        Source("TechCrunch", "https://techcrunch.com/feed/"),
-        Source("Lenny's Newsletter", "https://www.lennysnewsletter.com/feed"),
+        Source("TechCrunch", "https://techcrunch.com/feed/", region="overseas"),
+        Source("Lenny's Newsletter", "https://www.lennysnewsletter.com/feed", region="overseas"),
     ],
     categories={
         "ai_tech": Category("AI・テック（やさしめ）", "🤖", "AI や IT の新しいサービス・使い方・社会への影響"),
@@ -69,9 +71,12 @@ DIGEST = Profile(
         "新しいサービスや使い方、生活・仕事・社会への具体的な影響がわかる記事を優先する。"
         "研究論文、ベンチマーク、モデルの内部構造、実装の細部、開発者向けツールのリリースノートなど"
         "専門知識が前提の記事は低く評価する。"
+        "英語の記事であることを理由に低く評価しない。海外の先進的な動きは、日本の読者向けにかみくだいて説明すれば"
+        "理解できるので、国内の記事と同じ基準で評価する。"
     ),
     reader_note="IT の専門家ではない社会人向けに、専門用語を避け、使う場合は一言で言い換えて説明する。",
     min_score=0,
+    min_overseas=3,
 )
 
 HOIKU = Profile(

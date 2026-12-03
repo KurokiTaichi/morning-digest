@@ -61,3 +61,9 @@ def test_fetches_feed_with_timeout(monkeypatch):
     use_xml(monkeypatch, rss(item("a")), seen)
     RSSReader([Source("s", "u")]).collect()
     assert seen and seen[0] is not None and seen[0] <= 30
+
+
+def test_copies_region(monkeypatch):
+    use_xml(monkeypatch, rss(item("a")))
+    arts = RSSReader([Source("s", "u", region="overseas")]).collect()
+    assert arts[0].region == "overseas"

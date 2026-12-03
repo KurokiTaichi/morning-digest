@@ -25,3 +25,13 @@ def test_digest_has_no_hackernews():
 
 def test_page_url_includes_profile():
     assert page_url("2026-12-03", "hoiku", 2) == "https://2026-12-03.morning-digest-vzptnx.pages.dev/hoiku/2.html"
+
+
+def test_digest_overseas_settings():
+    digest = get_profile("digest")
+    assert digest.min_overseas == 3
+    regions = {s.name: s.region for s in digest.sources}
+    assert regions["ITmedia AI+ (jp)"] == "jp" and regions["TechnoEdge (jp)"] == "jp"
+    assert sum(1 for r in regions.values() if r == "overseas") == 7
+    assert "英語" in digest.selection_guide
+    assert all(s.region == "jp" for s in get_profile("hoiku").sources)

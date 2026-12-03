@@ -50,7 +50,23 @@ class MessageFormatter:
             if a.curator_score is not None and a.curator_score >= self.profile.min_score
         ]
         scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
-        return self._select_balanced_articles(scored_articles, self.profile.target_count)
+        selected = self._select_balanced_articles(scored_articles, self.profile.target_count)
+        return self._ensure_min_overseas(selected, scored_articles)
+
+    def _ensure_min_overseas(self, selected: list[Article], ranked: list[Article]) -> list[Article]:
+        """海外の記事が min_overseas 件に満たなければ、スコアの低い国内記事を高スコアの海外記事と入れ替える"""
+        shortage = self.profile.min_overseas - sum(1 for a in selected if a.region == "overseas")
+        if shortage <= 0:
+            return selected
+        extra = [a for a in ranked if a.region == "overseas" and a not in selected][:shortage]
+        # 入れ替える国内記事は、スコアの低い順
+        domestic = sorted((a for a in selected if a.region != "overseas"), key=lambda a: a.curator_score)
+        for new, old in zip(extra, domestic):
+            if len(selected) < self.profile.target_count:
+                selected.append(new)  # 枠に空きがあれば足すだけ
+            else:
+                selected[selected.index(old)] = new
+        return selected
 
     def format_line_message(self, articles: list[Article], page_urls: Optional[dict[int, str]] = None) -> dict:
         """選定済みの記事を LINE フレックスメッセージにする（page_urls は {記事のインデックス: 概要ページ URL}）"""

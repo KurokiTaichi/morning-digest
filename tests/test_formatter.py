@@ -102,3 +102,31 @@ def test_no_buttons_means_no_footer():
     art.url = "ftp://example.com/x"
     bubble = MessageFormatter(DIGEST).format_line_message([art])["contents"]["contents"][0]
     assert "footer" not in bubble
+
+
+def scored(n, region, score):
+    arts = make_articles(n)
+    for i, a in enumerate(arts):
+        a.url = f"https://{region}.example.com/{i}"
+        a.region = region
+        a.curator_score = score
+        a.genre = "ai_tech"
+    return arts
+
+
+def test_select_ensures_min_overseas():
+    """日本の記事のスコアが高くても、海外の記事を最低 min_overseas 件は入れる"""
+    picked = MessageFormatter(DIGEST).select_articles(scored(10, "jp", 9) + scored(5, "overseas", 2))
+    assert len(picked) == 8
+    assert sum(1 for a in picked if a.region == "overseas") == DIGEST.min_overseas
+
+
+def test_select_min_overseas_when_few_available():
+    picked = MessageFormatter(DIGEST).select_articles(scored(10, "jp", 9) + scored(1, "overseas", 2))
+    assert len(picked) == 8
+    assert sum(1 for a in picked if a.region == "overseas") == 1
+
+
+def test_select_keeps_more_overseas_if_they_score_higher():
+    picked = MessageFormatter(DIGEST).select_articles(scored(10, "jp", 2) + scored(10, "overseas", 9))
+    assert sum(1 for a in picked if a.region == "overseas") == 8

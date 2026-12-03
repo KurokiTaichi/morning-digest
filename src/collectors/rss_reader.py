@@ -76,6 +76,7 @@ class RSSReader(BaseCollector):
                 published_at=_published_at(entry),
                 summary=summary,
                 fetch_body=source.fetch_body,
+                region=source.region,
             ))
             if len(result) >= source.max_items:
                 break

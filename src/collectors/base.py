@@ -20,6 +20,7 @@ class Article:
     detail_explanation: Optional[str] = None  # 概要ページ用の解説
     detail_from_body: bool = False  # 本文をもとに概要を作れたか
     fetch_body: bool = True  # 原文の本文を取りにいくか（Google ニュースは False）
+    region: str = "jp"  # "jp"（国内）か "overseas"（海外）
 
 
 class BaseCollector(ABC):

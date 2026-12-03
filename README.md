@@ -17,6 +17,8 @@
 
 ### 朝刊（`digest`）— IT の専門家でなくてもわかる内容に絞る
 
+8 件のうち海外の記事を最低 3 件入れます（`min_overseas`）。英語の記事も日本語でかみくだいて要約します。
+
 | カテゴリ | 主な集め先 |
 |---------|--------|
 | 🤖 AI・テック（やさしめ） | The Verge AI, MIT Technology Review, WIRED, Ben's Bites, One Useful Thing, ITmedia AI+, TechnoEdge |
@@ -177,7 +179,7 @@ gh workflow run morning_digest.yml -R <owner>/<repo>
 - `categories` — カテゴリ（ラベル・絵文字・振り分けのヒント）
 - `selection_guide` — 採点で重視すること・除外すること
 - `reader_note` / `detail_note` — 誰向けに書くか / 解説ページだけに付ける指示
-- `target_count`（8）、`min_score`、`window_hours`（24）、`max_candidates`（60）
+- `target_count`（8）、`min_score`、`window_hours`（24）、`max_candidates`（60）、`min_overseas`（海外記事の最低件数。集め先の `region` で国内／海外を区別）
 
 プロファイルを追加すると、LINE のメッセージと概要ページのフォルダが 1 つ増えます（1 回の push は 5 メッセージまで）。
 
