@@ -38,12 +38,22 @@ class Profile:
     window_hours: int = 24
     max_candidates: int = 60
     min_overseas: int = 0  # 海外の記事を最低何件入れるか（候補にあれば）
+    max_overseas: Optional[int] = None  # 海外の記事の上限（日本を半数以上にするため）
 
 
-def google_news(name: str, query: str, max_items: int = 10) -> Source:
-    """Google ニュース検索の RSS（リンクが Google 経由なので本文は取りにいかない）"""
-    url = f"https://news.google.com/rss/search?q={quote(query + ' when:1d')}&hl=ja&gl=JP&ceid=JP:ja"
-    return Source(name=f"{name} (jp)", url=url, fetch_body=False, max_items=max_items)
+def google_news(name: str, query: str, max_items: int = 10, edition: str = "JP") -> Source:
+    """Google ニュース検索の RSS（リンクが Google 経由なので本文は取りにいかない）
+    edition: "JP"（日本語版）または "US" / "GB" / "AU"（英語版。海外の記事として扱う）"""
+    lang = "ja" if edition == "JP" else "en"
+    hl = "ja" if edition == "JP" else f"en-{edition}"
+    url = f"https://news.google.com/rss/search?q={quote(query + ' when:1d')}&hl={hl}&gl={edition}&ceid={edition}:{lang}"
+    if edition == "JP":
+        return Source(name=f"{name} (jp)", url=url, fetch_body=False, max_items=max_items)
+    return Source(name=name, url=url, fetch_body=False, max_items=max_items, region="overseas")
+
+
+# 英語の教育メディアから保育・幼児教育の記事だけを拾うキーワード
+EARLY_YEARS_KEYWORDS = ["child care", "childcare", "early childhood", "preschool", "pre-k", "Pre-K", "daycare", "early learning", "early years"]
 
 
 DIGEST = Profile(
@@ -77,6 +87,7 @@ DIGEST = Profile(
     reader_note="IT の専門家ではない社会人向けに、専門用語を避け、使う場合は一言で言い換えて説明する。",
     min_score=0,
     min_overseas=3,
+    max_overseas=4,
 )
 
 HOIKU = Profile(
@@ -93,12 +104,19 @@ HOIKU = Profile(
             "厚生労働省 (jp)", "https://www.mhlw.go.jp/stf/news.rdf",
             keywords=["保育", "子ども", "こども", "児童", "少子", "出生"],
         ),
+        # 海外（英語）: 政策・先進事例・業界の動き
+        google_news("Google News US: child care", 'childcare OR "child care" policy OR funding OR "early childhood"', max_items=8, edition="US"),
+        google_news("Google News UK: early years", 'nursery OR childcare "early years"', max_items=8, edition="GB"),
+        google_news("Google News AU: childcare", 'childcare OR "early childhood education"', max_items=8, edition="AU"),
+        Source("EdSurge", "https://www.edsurge.com/articles_rss", keywords=EARLY_YEARS_KEYWORDS, max_items=5, region="overseas"),
+        Source("The 74", "https://www.the74million.org/feed/", keywords=EARLY_YEARS_KEYWORDS, max_items=5, region="overseas"),
     ],
     categories={
-        "local_policy": Category("自治体の制度", "🏘️", "市区町村・都道府県の新しい独自制度や制度変更"),
-        "national_policy": Category("国の制度", "🏛️", "国・こども家庭庁・厚労省の制度、法改正、予算、公定価格、加算"),
+        "local_policy": Category("自治体の制度", "🏘️", "日本の市区町村・都道府県の新しい独自制度や制度変更"),
+        "national_policy": Category("国の制度", "🏛️", "日本の国・こども家庭庁・厚労省の制度、法改正、予算、公定価格、加算"),
         "population": Category("人口・統計", "📉", "出生数、少子化、待機児童数、定員割れ、園の統廃合の傾向"),
         "industry": Category("企業・業界", "🏢", "保育関連企業の新サービス、プレスリリース、参入、M&A、人材確保"),
+        "global": Category("海外の動向", "🌏", "海外の記事はすべてここに分類する（海外の保育政策、先進事例、保育関連企業や業界の動き）"),
         "other": Category("その他保育関連", "📎", "上のどれにも当てはまらない保育関連の話題"),
     },
     selection_guide=(
@@ -108,10 +126,15 @@ HOIKU = Profile(
         "他の地域の参考になる自治体の新しい独自制度。"
         "除外（スコア0〜2）: 入園申込・入所案内・募集要項・説明会・見学会など毎年決まって出るお知らせ、"
         "個別の園の行事やイベント、保育と関係のない記事。"
+        "海外の記事: 日本の保育事業者の参考になる政策・制度、先進的な取り組み、業界や企業の動きは高く評価する。"
+        "英語であることを理由に低く評価しない。海外の個別の事件・裁判や、地域の小さな話題は低く評価する。"
     ),
     reader_note="保育事業に関わる人向けに書く。",
     detail_note="解説の最後に『保育事業者にとっての意味』を1〜2文で添える。",
     min_score=5,
+    min_overseas=2,
+    max_overseas=4,
+    max_candidates=80,
 )
 
 PROFILES: list[Profile] = [DIGEST, HOIKU]

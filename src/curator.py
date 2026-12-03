@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from typing import Optional
 from anthropic import Anthropic
@@ -72,7 +73,8 @@ def build_scoring_prompt(profile: Profile, articles: list[Article]) -> str:
 【記事】
 {chr(10).join(lines)}
 
-【形式】JSON 配列で、全記事について: [{{"id": 数字, "score": 0-10, "genre": "{genre_keys}"}}]"""
+【形式】JSON 配列で、全記事について: [{{"id": 数字, "score": 0-10, "genre": "{genre_keys}", "topic": "出来事のラベル"}}]
+- topic: 記事が扱う出来事を 15 字以内で。同じ出来事を報じる記事（媒体違い・続報）には必ず同じ topic を付ける"""
 
 
 def _strip_code_fence(text: str) -> str:
@@ -115,23 +117,26 @@ class ArticleCurator:
         try:
             response = self._create(
                 model=self.model,
-                max_tokens=max(1000, 40 * len(articles)),
+                # 1 件あたり約 45 トークン使う（topic 付き）。途中で切れないよう 90 を見込む
+                max_tokens=max(1000, 90 * len(articles)),
                 system="JSONのみで返答してください。説明は不要です。",
                 messages=[{"role": "user", "content": build_scoring_prompt(self.profile, articles)}],
             )
             text = _strip_code_fence(response.content[0].text)
         except Exception as e:
             raise ScoringError(str(e)) from e
+        if getattr(response, "stop_reason", None) == "max_tokens":
+            logger.warning(f"採点の返答が出力上限で途中で切れました（{self.profile.key}）。読めた分だけ使います")
 
         try:
             data = json.loads(text)
             results = data if isinstance(data, list) else [data]
         except json.JSONDecodeError:
-            # JSONL 形式（1 行 1 個）の可能性
+            # 途中で切れた配列や JSONL でも、{...} を 1 つずつ取り出して読めた分は使う
             results = []
-            for line in text.splitlines():
+            for chunk in re.findall(r"\{[^{}]*\}", text):
                 try:
-                    results.append(json.loads(line))
+                    results.append(json.loads(chunk))
                 except json.JSONDecodeError:
                     pass
 
@@ -143,6 +148,11 @@ class ArticleCurator:
             if isinstance(article_id, int) and 0 < article_id <= len(articles) and isinstance(score, (int, float)):
                 articles[article_id - 1].curator_score = int(score)
                 articles[article_id - 1].genre = result.get("genre", "other")
+                # 海外の記事は「海外の動向」カテゴリがあればそこに入れる（Haiku の分類ゆれを防ぐ）
+                if articles[article_id - 1].region == "overseas" and "global" in self.profile.categories:
+                    articles[article_id - 1].genre = "global"
+                topic = result.get("topic")
+                articles[article_id - 1].topic = str(topic).strip() if topic else None
 
         scored = sum(1 for a in articles if a.curator_score is not None)
         logger.info(f"Scored {scored}/{len(articles)} articles ({self.profile.key})")

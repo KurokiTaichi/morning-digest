@@ -127,6 +127,19 @@ def test_select_min_overseas_when_few_available():
     assert sum(1 for a in picked if a.region == "overseas") == 1
 
 
-def test_select_keeps_more_overseas_if_they_score_higher():
+def test_select_caps_overseas_to_half():
+    """海外のスコアが高くても、日本が半数以上になるよう海外は max_overseas 件まで"""
     picked = MessageFormatter(DIGEST).select_articles(scored(10, "jp", 2) + scored(10, "overseas", 9))
-    assert sum(1 for a in picked if a.region == "overseas") == 8
+    assert len(picked) == 8
+    assert sum(1 for a in picked if a.region == "overseas") == DIGEST.max_overseas == 4
+
+
+def test_select_one_per_topic():
+    """同じ出来事（topic が同じ）の記事は 1 件だけ選ぶ"""
+    arts = scored(3, "jp", 9) + scored(2, "jp", 6)
+    for a in arts[:3]:
+        a.topic = "初任給引き上げ"
+    arts[3].topic, arts[4].topic = "配置基準", "DBS"
+    picked = MessageFormatter(DIGEST).select_articles(arts)
+    assert [a.topic for a in picked].count("初任給引き上げ") == 1
+    assert len(picked) == 3

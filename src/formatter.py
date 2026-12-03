@@ -50,8 +50,34 @@ class MessageFormatter:
             if a.curator_score is not None and a.curator_score >= self.profile.min_score
         ]
         scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
-        selected = self._select_balanced_articles(scored_articles, self.profile.target_count)
-        return self._ensure_min_overseas(selected, scored_articles)
+        unique = self._cap_overseas(self._one_per_topic(scored_articles))
+        selected = self._select_balanced_articles(unique, self.profile.target_count)
+        return self._ensure_min_overseas(selected, unique)
+
+    def _cap_overseas(self, ranked: list[Article]) -> list[Article]:
+        """海外の記事はスコア上位 max_overseas 件だけ残す"""
+        if self.profile.max_overseas is None:
+            return ranked
+        kept, overseas = [], 0
+        for article in ranked:
+            if article.region == "overseas":
+                if overseas >= self.profile.max_overseas:
+                    continue
+                overseas += 1
+            kept.append(article)
+        return kept
+
+    @staticmethod
+    def _one_per_topic(ranked: list[Article]) -> list[Article]:
+        """同じ出来事（topic が同じ）の記事はスコアが最も高い 1 件だけ残す"""
+        seen, result = set(), []
+        for article in ranked:
+            if article.topic:
+                if article.topic in seen:
+                    continue
+                seen.add(article.topic)
+            result.append(article)
+        return result
 
     def _ensure_min_overseas(self, selected: list[Article], ranked: list[Article]) -> list[Article]:
         """海外の記事が min_overseas 件に満たなければ、スコアの低い国内記事を高スコアの海外記事と入れ替える"""

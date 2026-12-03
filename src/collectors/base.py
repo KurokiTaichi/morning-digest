@@ -21,6 +21,7 @@ class Article:
     detail_from_body: bool = False  # 本文をもとに概要を作れたか
     fetch_body: bool = True  # 原文の本文を取りにいくか（Google ニュースは False）
     region: str = "jp"  # "jp"（国内）か "overseas"（海外）
+    topic: Optional[str] = None  # 採点時に付く「出来事」のラベル（同じ出来事の重複除去に使う）
 
 
 class BaseCollector(ABC):

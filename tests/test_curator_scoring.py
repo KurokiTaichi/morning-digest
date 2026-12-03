@@ -59,7 +59,7 @@ def test_scoring_max_tokens_scales():
     c = curator_with(lambda **kw: seen.append(kw["max_tokens"]) or reply("[]"))
     c.score(arts(60))
     c.score(arts(5))
-    assert seen[0] >= 2400
+    assert seen[0] >= 90 * 60
     assert seen[1] == 1000
 
 
@@ -79,3 +79,29 @@ def test_score_and_enrich_use_short_timeout():
     c.enrich(c.score(arts(1)))
     assert c.client.options and all(o == {"timeout": 60, "max_retries": 1} for o in c.client.options)
     assert len(c.client.options) >= 3
+
+
+def test_scoring_parses_topic():
+    c = curator_with(lambda **kw: reply('[{"id": 1, "score": 7, "genre": "industry", "topic": "初任給引き上げ"}]'))
+    assert c.score(arts(1))[0].topic == "初任給引き上げ"
+
+
+def test_scoring_prompt_asks_for_topic():
+    prompt = build_scoring_prompt(get_profile("hoiku"), arts(2))
+    assert '"topic"' in prompt
+
+
+def test_scoring_parses_truncated_reply():
+    """出力上限で途中で切れても、読めた記事のスコアは使う"""
+    text = '[\n  {"id": 1, "score": 7, "genre": "industry", "topic": "a"},\n  {"id": 2, "score": 6, "gen'
+    c = curator_with(lambda **kw: reply(text))
+    result = c.score(arts(2))
+    assert result[0].curator_score == 7
+    assert result[1].curator_score is None
+
+
+def test_overseas_articles_forced_to_global_category():
+    c = curator_with(lambda **kw: reply('[{"id": 1, "score": 7, "genre": "local_policy", "topic": "x"}]'))
+    art = arts(1)[0]
+    art.region = "overseas"
+    assert c.score([art])[0].genre == "global"
