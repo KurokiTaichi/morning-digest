@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from src import curator as curator_mod
 from src.collectors.base import Article
 from src.curator import ArticleCurator, parse_detail_response
+from src.profiles import get_profile
 
 GOOD = '{"points":["a","b","c"],"explanation":"説明"}'
 
@@ -55,6 +56,7 @@ def make_curator(create):
 
     c = ArticleCurator.__new__(ArticleCurator)
     c.model = "test"
+    c.profile = get_profile("digest")
     c.client = SimpleNamespace(with_options=with_options)
     return c, calls
 
@@ -74,3 +76,24 @@ def test_generate_details_stops_after_budget(monkeypatch):
     result = c.generate_details(arts, budget_seconds=0)
     assert fetched == []
     assert all(a.detail_explanation is None for a in result)
+
+
+def test_generate_details_skips_fetch_when_disabled(monkeypatch):
+    fetched = []
+    monkeypatch.setattr(curator_mod, "fetch_body", lambda url: fetched.append(url) or "本文")
+    c, _ = make_curator(lambda **kw: SimpleNamespace(content=[SimpleNamespace(text=GOOD)]))
+    art = Article(title="a", url="https://news.google.com/x", source="s", fetch_body=False)
+    c.generate_details([art])
+    assert fetched == []
+    assert art.detail_from_body is False
+    assert art.detail_explanation == "説明"
+
+
+def test_detail_prompt_includes_reader_note(monkeypatch):
+    monkeypatch.setattr(curator_mod, "fetch_body", lambda url: "本文")
+    prompts = []
+    c, _ = make_curator(lambda **kw: prompts.append(kw["messages"][0]["content"]) or SimpleNamespace(content=[SimpleNamespace(text=GOOD)]))
+    c.profile = get_profile("hoiku")
+    c.generate_details([Article(title="a", url="https://a", source="s")])
+    assert get_profile("hoiku").reader_note in prompts[0]
+    assert get_profile("hoiku").detail_note in prompts[0]

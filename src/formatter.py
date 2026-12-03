@@ -1,28 +1,105 @@
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
+
+from requests.utils import requote_uri
 from .collectors.base import Article
-from .config import GENRES, TARGET_ARTICLE_COUNT
+from .profiles import Profile
 
 logger = logging.getLogger(__name__)
+
+JST = timezone(timedelta(hours=9))
+
+
+def _now() -> datetime:
+    """現在時刻（UTC）。テストで差し替えられるよう関数にしている"""
+    return datetime.now(timezone.utc)
+
+
+# LINE の URI アクションの上限
+MAX_URI_LENGTH = 1000
+
+
+def safe_line_uri(url: str) -> Optional[str]:
+    """LINE のボタンに使える URI にする（http(s) のみ、全角や空白はエンコード、1000 字以内）。
+    使えなければ None（不正な 1 件で push 全体が拒否されるのを防ぐ）"""
+    if not url:
+        return None
+    uri = requote_uri(url.strip())
+    if not uri.lower().startswith(("http://", "https://")) or len(uri) > MAX_URI_LENGTH or not uri.isascii():
+        return None
+    return uri
+
+
+def failure_message(profile: Profile) -> dict:
+    """プロファイルの生成に失敗したときに送る 1 行"""
+    return {"type": "text", "text": f"⚠️ 本日の{profile.title}は生成に失敗しました"}
 
 
 class MessageFormatter:
     """キュレーション済み記事を LINE フレックスメッセージに整形"""
 
+    def __init__(self, profile: Profile):
+        self.profile = profile
+
     def select_articles(self, articles: list[Article]) -> list[Article]:
-        """スコア順に並べ、ジャンルが偏らないように配信する記事を選ぶ"""
-        scored_articles = [a for a in articles if a.curator_score is not None]
+        """採点済みかつ min_score 以上の記事をスコア順に並べ、ジャンルが偏らないように選ぶ"""
+        scored_articles = [
+            a for a in articles
+            if a.curator_score is not None and a.curator_score >= self.profile.min_score
+        ]
         scored_articles.sort(key=lambda x: x.curator_score, reverse=True)
-        return self._select_balanced_articles(scored_articles, TARGET_ARTICLE_COUNT)
+        unique = self._cap_overseas(self._one_per_topic(scored_articles))
+        selected = self._select_balanced_articles(unique, self.profile.target_count)
+        return self._ensure_min_overseas(selected, unique)
+
+    def _cap_overseas(self, ranked: list[Article]) -> list[Article]:
+        """海外の記事はスコア上位 max_overseas 件だけ残す"""
+        if self.profile.max_overseas is None:
+            return ranked
+        kept, overseas = [], 0
+        for article in ranked:
+            if article.region == "overseas":
+                if overseas >= self.profile.max_overseas:
+                    continue
+                overseas += 1
+            kept.append(article)
+        return kept
+
+    @staticmethod
+    def _one_per_topic(ranked: list[Article]) -> list[Article]:
+        """同じ出来事（topic が同じ）の記事はスコアが最も高い 1 件だけ残す"""
+        seen, result = set(), []
+        for article in ranked:
+            if article.topic:
+                if article.topic in seen:
+                    continue
+                seen.add(article.topic)
+            result.append(article)
+        return result
+
+    def _ensure_min_overseas(self, selected: list[Article], ranked: list[Article]) -> list[Article]:
+        """海外の記事が min_overseas 件に満たなければ、スコアの低い国内記事を高スコアの海外記事と入れ替える"""
+        shortage = self.profile.min_overseas - sum(1 for a in selected if a.region == "overseas")
+        if shortage <= 0:
+            return selected
+        extra = [a for a in ranked if a.region == "overseas" and a not in selected][:shortage]
+        # 入れ替える国内記事は、スコアの低い順
+        domestic = sorted((a for a in selected if a.region != "overseas"), key=lambda a: a.curator_score)
+        for new, old in zip(extra, domestic):
+            if len(selected) < self.profile.target_count:
+                selected.append(new)  # 枠に空きがあれば足すだけ
+            else:
+                selected[selected.index(old)] = new
+        return selected
 
     def format_line_message(self, articles: list[Article], page_urls: Optional[dict[int, str]] = None) -> dict:
         """選定済みの記事を LINE フレックスメッセージにする（page_urls は {記事のインデックス: 概要ページ URL}）"""
         if not articles:
             return {
                 "type": "text",
-                "text": "本日配信する記事がありません。"
+                "text": f"本日の{self.profile.title}は該当記事がありませんでした"
             }
         return self._build_flex_message(articles, page_urls or {})
 
@@ -79,9 +156,10 @@ class MessageFormatter:
                 by_genre[genre] = []
             by_genre[genre].append(article)
 
-        for genre, genre_articles in by_genre.items():
-            if genre_articles:
-                selected.append(genre_articles[0])
+        # プロファイルのカテゴリ順に、各ジャンルの最高スコアを 1 件ずつ
+        for genre in list(self.profile.categories) + [g for g in by_genre if g not in self.profile.categories]:
+            if by_genre.get(genre):
+                selected.append(by_genre[genre][0])
 
         if len(selected) < target_count:
             remaining = [a for a in articles if a not in selected]
@@ -92,7 +170,9 @@ class MessageFormatter:
     @staticmethod
     def _build_buttons(article_url: str, page_url: Optional[str]) -> list[dict]:
         """「記事を読む」と、概要ページがあれば「概要を読む」のボタンを作る"""
-        links = [("記事を読む", article_url)]
+        links = []
+        if safe_line_uri(article_url):
+            links.append(("記事を読む", safe_line_uri(article_url)))
         if page_url:
             links.append(("概要を読む", page_url))
         return [
@@ -107,7 +187,7 @@ class MessageFormatter:
 
     def _build_flex_message(self, articles: list[Article], page_urls: dict[int, str]) -> dict:
         """LINE フレックスメッセージを構築"""
-        timestamp = datetime.now().strftime("%m月%d日")
+        timestamp = _now().astimezone(JST).strftime("%m月%d日")
 
         # デバッグ
         with_reason = sum(1 for a in articles if a.curator_reason)
@@ -115,9 +195,9 @@ class MessageFormatter:
 
         bubbles = []
         for index, article in enumerate(articles):
-            genre_config = GENRES.get(article.genre, {})
-            emoji = genre_config.get("emoji", "📄")
-            genre_label = genre_config.get("label", "その他")
+            category = self.profile.categories.get(article.genre or "")
+            emoji = category.emoji if category else "📄"
+            genre_label = category.label if category else "その他"
 
             # スコアを星表示
             score = article.curator_score or 0
@@ -196,18 +276,20 @@ class MessageFormatter:
                     "layout": "vertical",
                     "contents": body_contents
                 },
-                "footer": {
+            }
+            buttons = self._build_buttons(article.url, page_urls.get(index))
+            if buttons:  # 空の box は LINE に拒否されるので、ボタンがなければ footer を付けない
+                bubble["footer"] = {
                     "type": "box",
                     "layout": "horizontal",
                     "spacing": "sm",
-                    "contents": self._build_buttons(article.url, page_urls.get(index))
+                    "contents": buttons
                 }
-            }
             bubbles.append(bubble)
 
         return {
             "type": "flex",
-            "altText": f"📰 {timestamp} の朝刊",
+            "altText": f"📰 {timestamp} の{self.profile.title}",
             "contents": {
                 "type": "carousel",
                 "contents": bubbles

@@ -6,7 +6,8 @@ from html import escape
 from typing import Optional
 
 from .collectors.base import Article
-from .config import GENRES, page_url
+from .config import page_url
+from .profiles import Profile
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +42,10 @@ def _safe_url(url: str) -> Optional[str]:
     return url if url.lower().startswith(("http://", "https://")) else None
 
 
-def render_page(article: Article) -> str:
+def render_page(article: Article, profile: Profile) -> str:
     """1 記事分の概要ページ HTML を返す"""
-    genre = GENRES.get(article.genre or "", {})
-    genre_label = f"{genre.get('emoji', '📄')} {genre.get('label', 'その他')}"
+    category = profile.categories.get(article.genre or "")
+    genre_label = f"{category.emoji} {category.label}" if category else "📄 その他"
     date = article.published_at.strftime("%Y/%m/%d") if article.published_at else ""
     headline = article.curator_summary or article.title
     stars = "★" * min(5, (article.curator_score or 0) // 2)
@@ -74,16 +75,16 @@ def render_page(article: Article) -> str:
     )
 
 
-def build_pages(articles: list[Article], date_str: str, out_dir: str = "site") -> dict[int, str]:
-    """概要がある記事のページを書き出し、{記事のインデックス: 公開 URL} を返す"""
-    day_dir = os.path.join(out_dir, date_str)
+def build_pages(articles: list[Article], date_str: str, profile: Profile, out_dir: str = "site") -> dict[int, str]:
+    """概要がある記事のページを site/{date}/{profile.key}/ に書き出し、{記事のインデックス: 公開 URL} を返す"""
+    day_dir = os.path.join(out_dir, date_str, profile.key)
     os.makedirs(day_dir, exist_ok=True)
     urls: dict[int, str] = {}
     for i, article in enumerate(articles):
         if not article.detail_explanation:
             continue
         with open(os.path.join(day_dir, f"{i + 1}.html"), "w", encoding="utf-8") as f:
-            f.write(render_page(article))
-        urls[i] = page_url(date_str, i + 1)
+            f.write(render_page(article, profile))
+        urls[i] = page_url(date_str, profile.key, i + 1)
     logger.info(f"概要ページを {len(urls)} 件生成: {day_dir}")
     return urls

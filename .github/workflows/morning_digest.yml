@@ -13,7 +13,7 @@ permissions:
 jobs:
   send-digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -33,17 +33,17 @@ jobs:
       - name: Build digest and detail pages
         id: build
         # 概要づくりが長引いても送信の時間を残す（概要なしのメッセージは先に保存される）
-        timeout-minutes: 8
+        timeout-minutes: 12
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
-          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
-          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
         run: python -m src.main build
 
       # 概要ページを Cloudflare Pages に日付ブランチで公開（閲覧は Cloudflare Access で制限）。失敗しても LINE は送る
       - name: Publish detail pages
+        # build が後半（保育）で時間切れになっても、先にできた朝刊のページは公開する
+        if: always() && hashFiles('site/**') != ''
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -61,7 +61,7 @@ jobs:
           npx --yes "$WRANGLER" pages deploy "site/$DATE" --project-name="$PROJECT" --branch="$DATE" --commit-dirty=true
 
       - name: Send to LINE
-        if: always() && hashFiles('out/message.json') != ''
+        if: always() && hashFiles('out/*.json') != ''
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
